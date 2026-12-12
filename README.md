@@ -1,105 +1,85 @@
-# DSH 推理等级滑条
+# DSH Codex Model Selector
 
-[![npm 版本](https://img.shields.io/npm/v/dsh-codex-effort-slider?label=npm&color=007ec6)](https://www.npmjs.com/package/dsh-codex-effort-slider?activeTab=readme)
-[![npm 月下载量](https://img.shields.io/npm/dm/dsh-codex-effort-slider?label=downloads&color=4d93f8)](https://www.npmjs.com/package/dsh-codex-effort-slider?activeTab=readme)
-[![MIT 许可证](https://img.shields.io/badge/license-MIT-8b5cf6)](LICENSE)
+在 DeepSeek Harness 的模型菜单里，点击左上角的闪电切换 GPT 请求速度，拖动 Thinking Effort 滑条调整推理强度。**形状表示速度，颜色跟随滑条。** 两项设置互不改变。
 
-为 DeepSeek Harness 的模型菜单加上一条 **Codex 风格的推理等级滑条**。拖过不同档位时，颜色和星尘跟着旋钮变化，松手才应用看到的档位。右键就能换配色、叠加粒子特效，或换一种拖动手感。
+![浅色和深色主题各三行，从上到下为 Medium、High、Ultra，从左到右为 Standard、Fast、Ultrafast。](preview/screenshots/model-selector.png)
 
-[在线试玩](https://htmlpreview.github.io/?https://raw.githubusercontent.com/Microqian2th/dsh-codex-effort-slider/main/preview/panel.html) · [下载最新版](https://github.com/Microqian2th/dsh-codex-effort-slider/releases/latest) · [安装](#安装) · [右键菜单](#右键菜单)
+图中的 Medium、High、Ultra 为演示用的推理等级。在交互预览的「档位示例」里可以试用一至六档的滑条。
 
-![三种滑条外观渲染。紫色星云、青蓝渐变和暖色星芒都保留 DSH 中的圆角矩形旋钮。](preview/screenshots/v2-slider-gallery.png)
+[离线交互预览](preview/panel.html) · [安装](#安装) · [开发与验证](#开发与验证) · [MIT 许可证](LICENSE)
 
-## 功能演示
+## 使用
 
-![功能演示。把滑条从 High 拖到 Max，松手切档。在滑条上方的官方列表选中 Auto 后，继续随意拖动，档位依然显示 Auto。](preview/screenshots/v2-slider-demo.gif)
+打开输入框的模型菜单。每次点击闪电都会切到下一档，菜单保持打开。悬停可查看当前档和下一档。也可以用方向键聚焦闪电，按 Enter 或空格切换。
 
-| 操作 | 效果 |
-| --- | --- |
-| **拖动与松手** | 位置、颜色、粒子和当前预览档位一起变化。松手后才应用屏幕上显示的档位。 |
-| **拖动被中断** | 系统取消手势时，滑条撤销预览，恢复已选档位。在触屏上，只有开始拖动的那根手指松开才会提交，另一根手指松开时可以继续拖。 |
-| **选中 Auto** | 点击滑条**上方的「推理等级」行**，在 DSH 档位列表里选 Auto。菜单和模型按钮都显示 Auto，拖动只改变装饰效果，松手后旋钮停在当前位置。 |
-| **切回手动** | 在同一个官方列表里选回具体档位，滑条会对齐到所选档位并恢复手动调节。 |
+| 档位 | 图标 | 发往网关的请求体 |
+| --- | --- | --- |
+| Standard（默认） | 空心闪电 | 插件不添加或覆盖 `service_tier` |
+| Fast | 实心单闪电 | `"service_tier": "fast"` |
+| Ultrafast | 两枚上下错开的叠放闪电 | `"service_tier": "ultrafast"` |
 
-Auto 由模型提供。手动调档时，滑条最右端对应模型提供的最高**手动**档。滑条获得焦点后可用方向键调节，`Home` 和 `End` 到达两端。在 Auto 下，这些按键同样只移动装饰。
+Ultrafast 再点一次回到 Standard，清除当前组合的速度设置。DSH 在本地按**会话 ID、供应商 ID、完整模型 ID** 保存速度，重启后仍可恢复。例如同一会话中的 `auto/gpt-5` 和 `codex/gpt-5` 各自记忆，切换推理强度不影响它们。
 
-<details>
-<summary>查看 DSH 客户端实机截图</summary>
+插件只用 `/gpt/i` 匹配完整 Model ID。任意位置含有 `gpt` 就显示闪电，忽略大小写、供应商名称和模型显示名。其他模型隐藏闪电。没有推理等级的 GPT 模型也可以使用闪电。
 
-![DSH 深色主题实机截图，模型菜单中的 High 档滑条和下方的模型按钮。](preview/screenshots/slider-high-desktop.png)
+**加速可能额外计费。** 插件不探测档位能力、不查询订阅，也不修改供应商或网关配置。图标表示请求的档位，是否接受、实际速度与计费由网关和上游决定。成功时没有提示。上游报错由 DSH 原样处理，插件不重试、不降档，也不改写错误。可以手动切回 Standard 后再发送。DSH 和网关自身的错误呈现和重试策略仍然生效。
 
-</details>
+### 推理滑条
+
+- 滑条从 DSH 当前模型的 `reasoning.efforts` 读取档位，保留顺序、名称和原始 ID。切换模型时重新生成刻度，优先显示会话已选档位，其次采用模型默认档位。只有一个手动档时滑块停在最右端。没有推理档位时隐藏滑条。
+- 拖动时闪电与滑条实时变色，包括自定义配色。松手才提交推理等级，中断手势会撤销预览。键盘可用方向键、Home 和 End 调节。
+- 如果模型提供 Auto，在「推理等级」原生列表中选中它后，滑条只改变装饰效果。选回手动档即可恢复调节。
+- 右键滑条、触屏长按或按 Shift + F10 打开外观设置。可以修改动画、刻度、彩环、三段配色和星尘。外观设置保存在当前客户端，首次使用会沿用同一客户端中旧滑条的兼容设置。
 
 ## 安装
 
-**DSH Desktop** 打开「设置 → 插件 → 添加插件」，输入 `dsh-codex-effort-slider`。安装后完全退出并重新打开 DSH，再打开会话里支持推理等级的模型菜单。
+适用于带 Web 界面的 DSH Desktop 和 DSH Web。安装前建议停用旧版 `dsh-codex-effort-slider` 和 `@tlsneo/dsh-gpt-fastmode`，避免重复挂载滑条或重复写入速度参数。本插件独立运行，无需安装上述两个插件。
 
-**Windows ZIP** 到[发行页](https://github.com/Microqian2th/dsh-codex-effort-slider/releases/latest)下载 ZIP，解压到要长期保留的目录，双击 `install.cmd` 后完全退出并重开 DSH。脚本会备份桌面配置，并把插件链接到解压目录。
+### 从开发分支试用
 
-**从旧 ZIP 升级到 2.0.3 或更高版本**时，把新版解压到准备保留的目录，双击**新版目录里的** `install.cmd`。安装器会检查 DSH 当前指向哪个目录，切换到新版后再读回插件清单。看到安装成功后，完全退出并重开 DSH。[2.0.3 发布说明](https://github.com/Microqian2th/dsh-codex-effort-slider/releases/tag/v2.0.3)
+当前版本尚未在 [DSH Market（`dshmarket`）](https://github.com/dsh-market/dsh-market) 上架。打开 DSH「插件 → 添加插件」，粘贴以下完整地址，保留 `#` 后的分支名。
 
-<details>
-<summary>其他安装方式与卸载</summary>
+```text
+github:Alcatraz-Zhang/dsh-codex-model-selector#feature/codex-model-selector
+```
 
-- 桌面插件面板也可以输入 `github:Microqian2th/dsh-codex-effort-slider`。
-- 使用非 Desktop 的 profile 时，可运行 `dsh plugin --profile tui add dsh-codex-effort-slider`。
-- 卸载 ZIP 版时，在插件目录打开 PowerShell，运行 `.\install.cmd -Uninstall`，然后完全退出并重开 DSH。
-- 通过插件面板安装的版本可以在面板中管理和卸载。
+使用 DSH Web 时也可以安装 pnpm 后运行
 
-</details>
+```sh
+dsh plugin --profile web add 'github:Alcatraz-Zhang/dsh-codex-model-selector#feature/codex-model-selector'
+```
 
-## 右键菜单
+安装后启用插件并重启 DSH。通过插件管理器安装的版本可以在同一面板卸载。
 
-在滑条上点**右键**打开设置。触屏可以原地长按，键盘可以在滑条获得焦点后按 `Shift + F10`。设置即时生效，并保存在当前客户端。
+### Windows 桌面版
 
-![v2.0.0 的完整右键设置菜单。左边是实时滑条，右边是手感、刻度、彩环、三个颜色选项、粒子形状和四个独立特效开关。](preview/screenshots/v2-slider-settings.png)
+1. 先启动一次 DSH Desktop 以创建配置，然后完全退出。
+2. 解压插件 ZIP 到准备长期保留的目录，双击其中的 `install.cmd`。安装器会备份桌面配置并链接到该目录。
+3. 重新打开 DSH，进入会话并打开模型菜单。升级时从新目录再次运行安装器。卸载时在插件目录运行 `.\install.cmd -Uninstall`，再重启 DSH。
 
-### 选择适合自己的手感
+## 开发与验证
 
-| 动画 | 拖动感受 |
-| --- | --- |
-| 快速动画 | 旋钮以档位为单位移动，跨过切换点后跳到下一格。 |
-| 简洁动画 | 旋钮连续跟随指针，松手后更快停稳。 |
-| 完整动画 | 保留跟手运动和惯性，停下时可以看到更多过渡。 |
-| 平滑吸附 | 越过两档中点后，旋钮平稳靠向新档位。 |
-
-### 配色、刻度和粒子
-
-- **配色**可以分别调整起始色、中段色和最高档颜色。使用 Off 时，档位文字保留客户端的原有颜色。
-- **刻度**可让已经经过的点亮白显示、与其余刻度同色，或隐藏。**模型按钮彩环**有独立开关。
-- **粒子形状**提供圆点、菱形、四角星和自定义符号。在符号框里输入一个字符即可尝试，例如 `✦`。
-- **恢复默认外观**只重置配色、粒子形状和粒子效果。**恢复默认**会同时重置动画、刻度与彩环。
-
-### 可叠加的粒子效果
-
-| 效果 | 开启后会看到什么 |
-| --- | --- |
-| 偶发流星 | 流星带着短尾从点亮的轨道划过。 |
-| 远景小星 | 在原有粒子背后多出一层较小的星点，拉开层次。 |
-| 星光微闪 | 星点错开明暗变化，让轨道有轻微闪烁。 |
-| 最高档星尘 | 跨入最高档时，旋钮附近短暂迸发一簇星光。 |
-
-## 常见问题
-
-- **装好后怎么找滑条？** 完全退出并重开 DSH，进入会话，点击输入框中的模型按钮。当前模型支持推理等级时，滑条出现在该设置行下方。
-- **为什么档位列表里没有 Auto？** 换到模型本身提供 Auto 的会话，才会在官方列表里看到它。
-- **遇到跳档、颜色或菜单显示异常？** 右键滑条点「复制诊断」，并记录 DSH 版本、插件版本和模型名称。[提交 Issue](https://github.com/Microqian2th/dsh-codex-effort-slider/issues)
-
-## 贡献者
-
-AI 协作　<picture><source media="(prefers-color-scheme: dark)" srcset="preview/codex-icon-dark.png"><img src="preview/codex-icon.png" alt="" width="24" height="24"></picture> **Codex** · <img src="preview/deepseek-icon.png" alt="" width="24" height="24"> **DeepSeek Harness**
-
-代码实现、审阅与发布、社区贡献的完整名单见 [CONTRIBUTORS.md](CONTRIBUTORS.md)。
-
-## 开发与致谢
-
-运行时逻辑位于 [lib/client.js](lib/client.js)，无需构建。插件从当前模型目录读取档位，在官方模型菜单内挂载滑条。v2.0.0 将菜单按钮的查找范围缩到当前输入框，以减少长会话流式输出时的全页查询。[性能改动 PR #32](https://github.com/Microqian2th/dsh-codex-effort-slider/pull/32)
+纯 JavaScript，无需构建，也没有额外运行时依赖。使用 Node.js 22 或更新版本。
 
 | 命令 | 用途 |
 | --- | --- |
-| `npm test` | 使用 Node.js 22 或更新版本运行离线回归测试。 |
-| `powershell -NoProfile -ExecutionPolicy Bypass -File test/install-upgrade.ps1` | 在临时配置目录中验证 ZIP 安装、跨目录升级和卸载。 |
-| `npm run preview` | 生成本地交互页 `preview/panel.html`，可直接在浏览器打开。 |
-| `npm run pack` | 在 Windows 上生成插件 ZIP，输出到 `dist/`。 |
+| `npm test` | 运行客户端、宿主存储和请求回归测试，不访问供应商 |
+| `npm run preview` | 生成可直接用浏览器打开的 `preview/panel.html`，模拟速度参数和模型切换 |
+| `pwsh -NoProfile -File test/install-upgrade.ps1` | 在临时 profile 验证安装、跨目录升级和卸载 |
+| `npm run pack` | 在 Windows PowerShell 中生成 `dist/` 下的安装包 |
+| `pwsh -NoProfile -File pack-dist.ps1` | 使用 PowerShell 7 打包 |
+| `npm pack` | 生成 npm 压缩包 |
 
-[版本记录](https://github.com/Microqian2th/dsh-codex-effort-slider/releases) · [旧版实现说明](https://github.com/Microqian2th/dsh-codex-effort-slider/blob/21c05de5a7e82f05a35f69113199faa4b08b6e74/README.md#它怎么工作两半) · [MIT 许可证](LICENSE)
+[客户端](lib/client.js)使用 DSH 的 `conversation.input.model.options` 插槽呈现闪电，通过 `conversation.input.right` 定位当前会话的推理行。两者通过菜单上的 CSS 变量共享当前帧颜色。速度设置通过 DSH 已认证的连接传给[宿主](lib/index.js)，存放于 `storageDomain` 的 `codex_model_selector` 域，不写入聊天消息。
+
+[请求适配](lib/bridge.js)依赖 DSH 的 pi-ai 适配器内部方法 `streamWithSnapshot`，在单次对话请求的 `onPayload` 中写入顶层参数。标题等标记了其他用途的请求不受影响。若没有可用的 pi-ai 适配器，保存加速设置会显示错误。DSH 更新内部接口后可能需要适配。
+
+已在 DSH `0.2.2-rc.5` 的模型选择组件、Cordis、存储和 pi-ai 适配器上做组件级验证。请求测试使用本地模拟网关，覆盖 Chat Completions 和 Responses。实际供应商支持情况需以服务端返回为准。
+
+## 来源与许可证
+
+- 基于 [Microqian2th/dsh-codex-effort-slider](https://github.com/Microqian2th/dsh-codex-effort-slider) 2.0.4 的推理滑条、设置、安装和测试工具开发。
+- 请求适配与宿主通信参考并改编自 [tlsneo/dsh-gpt-fastmode](https://github.com/tlsneo/dsh-gpt-fastmode) 0.3.0。这里的 Fast 直接发送 `fast`，不映射为 `priority`。
+- 闪电外观参考 [ChatGPT Learn 的速度选择器](https://learn.chatgpt.com/docs/agent-configuration/speed)。本项目是独立社区插件。
+
+两个上游项目均采用 MIT 许可证。版权声明与许可全文见 [LICENSE](LICENSE)，原滑条贡献记录见 [CONTRIBUTORS.md](CONTRIBUTORS.md)。

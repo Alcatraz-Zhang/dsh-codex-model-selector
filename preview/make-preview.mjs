@@ -10,7 +10,7 @@ import { dirname, join } from "node:path";
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const BUNDLE = join(ROOT, "lib", "client.js");
 const OUT = join(ROOT, "preview", "panel.html");
-const PREVIEW_TRACK_HEIGHT = 42;
+
 
 const source = readFileSync(BUNDLE, "utf8");
 
@@ -52,7 +52,7 @@ function extractConstants(text, names) {
   const declarations = names.map((name) => {
     const match = new RegExp(`var ${name} = ([^;]+);`).exec(text);
     if (!match) throw new Error(`产物里找不到常量 ${name}`);
-    const value = name === "TRACK_HEIGHT" ? PREVIEW_TRACK_HEIGHT : match[1];
+    const value = match[1];
     return `var ${name} = ${value};`;
   });
   const source = declarations.join("\n");
@@ -61,6 +61,7 @@ function extractConstants(text, names) {
 }
 
 const { fns, particles } = extractFunctions([
+  "speedIcon", "speedLabel", "nextSpeed",
   "clamp01",
   "pctFromIndex",
   "indexFromPct",
@@ -141,7 +142,7 @@ const constantNames = [
   "SETTINGS_EVENT",
   "settingsCache",
   "settingsUiState",
-  "hintSeen",
+  "SPEEDS",
   "traceBuf",
   "MOTION",
   "MOTION_REDUCED",
@@ -203,7 +204,7 @@ const html = `<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>DSH 推理等级滑条 · 在线试玩</title>
+<title>DSH Codex Model Selector · 交互预览</title>
 <style>
 /* ── 预览页自带的最小主题令牌（取自 DSH 官方 ui-theme 的真实取值）──
    真插件在 DSH 里直接用官方令牌，这里只是为了在浏览器里还原同一套观感。 */
@@ -217,10 +218,12 @@ body[data-ds-dark-theme]{background:radial-gradient(ellipse 650px 380px at 48% 0
 h1{margin:0;font-size:clamp(23px,5vw,32px);letter-spacing:-.04em;line-height:1.25}
 .frame{border:1px solid var(--dsw-alias-border-l2);border-radius:20px;padding:clamp(14px,4vw,26px);background:var(--dsw-alias-bg-layer-1)}
 .note{margin:0 0 16px;color:var(--dsw-alias-label-secondary);font-size:14px}
-.preview-card{width:min(384px,100%);margin:0 auto}
+.preview-card{width:min(260px,100%);margin:0 auto}
 /* 复刻官方模型菜单外壳（.menu / .cell 的真实取值：flex 行、34px 高、padding 0 8px、gap 6px） */
-.mock-menu{width:100%;border-radius:var(--dsw-radius-lg);background:var(--dsw-menu-surface-fill);box-shadow:var(--dsw-elevation-prominent);border:1px solid var(--dsw-alias-border-l2);display:flex;flex-direction:column;padding:6px}
-.mock-cell{border-radius:var(--dsw-radius-md);min-height:34px;min-width:0;align-items:center;gap:6px;padding:6px 10px;font-size:14px;line-height:20px;display:flex}
+.mock-menu{position:relative;overflow:hidden;width:100%;border-radius:var(--dsw-radius-lg);background:var(--dsw-menu-surface-fill);box-shadow:var(--dsw-elevation-prominent);border:1px solid var(--dsw-alias-border-l2);display:flex;flex-direction:column;padding:4px}
+.mock-cell{font:inherit;border:0;color:inherit;background:transparent;border-radius:var(--dsw-radius-md);min-height:34px;min-width:0;align-items:center;gap:6px;padding:0 8px;font-size:13px;line-height:20px;display:flex}
+.mock-cell>.ces-inline{order:1}
+.mock-cell::after{content:"";width:5px;height:5px;transform:rotate(-45deg);border:solid var(--dsw-alias-label-tertiary);border-width:0 1.3px 1.3px 0;margin:0 3px 0 1px}
 .mock-cellLabel{white-space:nowrap;flex:none}
 .mock-cellValue{text-overflow:ellipsis;white-space:nowrap;text-align:right;min-width:0;color:var(--dsw-alias-label-tertiary);flex:auto;overflow:hidden}
 .mock-composer{margin-top:13px;display:flex;justify-content:flex-end}
@@ -229,13 +232,13 @@ h1{margin:0;font-size:clamp(23px,5vw,32px);letter-spacing:-.04em;line-height:1.2
 .mock-triggerLabel{font-weight:600}
 .mock-triggerEffort{color:var(--dsw-alias-label-caption);font-weight:500}
 .controls{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:18px 0 0}
+.controls select{max-width:100%}
 .controls select,.page-head button,.back-to-slider{font:inherit;font-size:13px;padding:6px 10px;border-radius:8px;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-3);color:inherit;cursor:pointer}
 .page-head button:hover,.back-to-slider:hover{background:var(--dsw-alias-interactive-bg-hover)}
 /* ── 以下是**从 lib/client.js 抽取的真 CSS** ── */
 ${css}
-/* 仅预览页模拟 DSH 截图里约 42 px 宽、15 px 圆角的旋钮。 */
-.preview-card .ces-track{border-radius:17px}
-.preview-card .ces-knob{border-radius:15px}
+.controls{justify-content:center}
+#wire{display:block;text-align:center;font:13px/1.6 ui-monospace,monospace;margin-top:16px;color:var(--dsw-alias-label-secondary)}
 .embedded-settings{margin-top:18px}
 .embedded-settings .ces-set{position:static;width:100%;min-width:0;max-width:none;max-height:none;padding:18px;box-shadow:none;border-radius:18px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);overflow:visible}
 .embedded-settings .ces-set__title{font-size:19px;font-weight:650}
@@ -249,34 +252,48 @@ ${css}
 <body data-ds-dark-theme>
 <main class="stage">
   <header class="page-head">
-    <h1>推理等级滑条试玩</h1>
+    <h1>Codex Model Selector</h1>
     <button id="theme" type="button" aria-pressed="false">浅色主题</button>
   </header>
-  <section class="frame" aria-label="滑条预览">
-    <p class="note"><strong>在线试玩时，拖动请尽量让鼠标留在滑条上。</strong>在 DSH 客户端内可以自由拖动。下方设置会即时应用到试玩滑条。</p>
+  <section class="frame" aria-label="模型菜单预览">
+    <p class="note">点击闪电切换速度，拖动滑条调整推理强度。此页面仅模拟请求参数，不会调用模型。</p>
     <div class="preview-card">
-      <div class="mock-menu">
-        <div class="mock-cell">
+      <div class="mock-menu" role="menu">
+        <button class="mock-cell" role="menuitem" type="button" id="modelRow">
           <span class="mock-cellLabel">模型</span>
-          <span class="mock-cellValue">DeepSeek-V4.1-Flash</span>
-        </div>
+          <span class="mock-cellValue" id="modelName"></span>
+        </button>
         <div class="mock-cell" id="effortRow">
           <span class="mock-cellLabel" id="effortLabel">推理等级</span>
           <span class="mock-cellValue" id="effortValue">High</span>
         </div>
+        <button class="cms-speed" role="menuitem" type="button" id="speed">
+          <svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"></svg>
+        </button>
       </div>
       <div class="mock-composer">
         <div class="mock-trigger" id="seat">
-          <span class="mock-triggerLabel">DeepSeek-V4.1-Flash</span>
+          <span class="mock-triggerLabel" id="triggerName"></span>
           <span class="mock-triggerEffort" id="seatEffort">High</span>
         </div>
       </div>
     </div>
+    <output id="wire"></output>
     <div class="controls">
+      <label for="model">模型</label>
+      <select id="model">
+        <option value="auto/gpt-5.4">auto/gpt-5.4</option>
+        <option value="codex/GPT-5.5">codex/GPT-5.5</option>
+        <option value="deepseek-v4-flash">deepseek-v4-flash</option>
+      </select>
       <label for="levels">档位示例</label>
       <select id="levels">
-        <option value="4">四档 · Off / Low / High / Max</option>
+        <option value="demo">四档 · Low / Medium / High / Ultra</option>
+        <option value="1">单档 · High</option>
         <option value="2">两档 · High / Max</option>
+        <option value="3">三档 · Medium / High / Ultra</option>
+        <option value="4">四档 · Off / Low / High / Max</option>
+        <option value="5">五档 · Minimal 至 XHigh</option>
         <option value="6">六档 · Off 至 Max</option>
       </select>
     </div>
@@ -296,11 +313,53 @@ ${constantNames.map((n) => `var ${n} = ${JSON.stringify(constants[n])};`).join("
    （少了它预览页会 ReferenceError 整个脚本挂掉 —— 生成期有守卫盯着这件事）。 */
 var PARTICLES = ${JSON.stringify(particles)};
 var LEVELS = {
-  "4": [{id:"off",name:"Off"},{id:"low",name:"Low"},{id:"high",name:"High"},{id:"max",name:"Max"}],
+  "demo": [{id:"low",name:"Low"},{id:"medium",name:"Medium"},{id:"high",name:"High"},{id:"ultra",name:"Ultra"}],
+  "1": [{id:"high",name:"High"}],
   "2": [{id:"high",name:"High"},{id:"max",name:"Max"}],
+  "3": [{id:"medium",name:"Medium"},{id:"high",name:"High"},{id:"ultra",name:"Ultra"}],
+  "4": [{id:"off",name:"Off"},{id:"low",name:"Low"},{id:"high",name:"High"},{id:"max",name:"Max"}],
+  "5": [{id:"minimal",name:"Minimal"},{id:"low",name:"Low"},{id:"medium",name:"Medium"},{id:"high",name:"High"},{id:"xhigh",name:"XHigh"}],
   "6": [{id:"off",name:"Off"},{id:"minimal",name:"Minimal"},{id:"low",name:"Low"},{id:"medium",name:"Medium"},{id:"xhigh",name:"XHigh"},{id:"max",name:"Max"}]
 };
-var current = "4";
+var picker = document.getElementById("model");
+var speed = document.getElementById("speed");
+var card = speed.parentNode;
+var speeds = new Map();
+function renderSpeed() {
+  var model = picker.value;
+  var mode = speeds.get(model) || "standard";
+  document.getElementById("modelName").textContent = model;
+  document.getElementById("triggerName").textContent = model;
+  var wire = document.getElementById("wire");
+  if (!/gpt/i.test(model)) {
+    speed.remove();
+    wire.textContent = "此模型仅显示推理强度";
+    return;
+  }
+  if (!speed.isConnected) card.appendChild(speed);
+  speed.dataset.speed = mode;
+  speed.title = speedLabel(mode) + " → " + speedLabel(nextSpeed(mode));
+  speed.setAttribute("aria-label", speed.title);
+  var svg = speed.querySelector("svg");
+  svg.setAttribute("fill", mode === "standard" ? "none" : "currentColor");
+  svg.replaceChildren(...speedIcon(mode).map(function (attrs) {
+    var path = document.createElementNS(svg.namespaceURI, "path");
+    for (var key in attrs) path.setAttribute(key, attrs[key]);
+    return path;
+  }));
+  wire.textContent = speedLabel(mode) + " · " + (mode === "standard" ? "不添加 service_tier" : "service_tier = " + mode);
+}
+speed.addEventListener("click", function () {
+  speeds.set(picker.value, nextSpeed(speed.dataset.speed));
+  renderSpeed();
+});
+picker.addEventListener("change", renderSpeed);
+document.getElementById("modelRow").addEventListener("click", function () {
+  picker.selectedIndex = (picker.selectedIndex + 1) % picker.options.length;
+  renderSpeed();
+});
+renderSpeed();
+var current = "demo";
 var index = 2;
 var activePointerId = null;
 
@@ -412,6 +471,7 @@ function render(pct, time) {
   paintPosition(parts, shownPct, levels.length, palette, time);
   var colorPct = palette ? pctFromIndex(index, levels.length) : shownPct;
   var colors = levelColorsFor(colorPct, shown, palette);
+  card.style.setProperty("--cms-effort-color", valueColorFor(shownPct, null, palette));
   host.style.setProperty("--ces-glow", colors.glow);
   row.style.boxShadow = strength > 0 ? "inset 0 0 0 1px rgba(" + colors.glow + "," + (0.16 + 0.34 * strength).toFixed(2) + ")" : "";
   setEffortText(valueSpan, shown.name, activePointerId !== null);
@@ -585,10 +645,10 @@ function setLevels(key) {
   render();
 }
 
-/* 支持 ?level=off|low|high|max（无头截图和自查都用它定位到具体档位） */
+/* 支持 ?level=off|low|medium|high|ultra|max（无头截图和自查都用它定位到具体档位） */
 (function applyQuery() {
   var wanted = (new URLSearchParams(location.search).get("level") || "").toLowerCase();
-  if (wanted === "") return;
+  if (wanted === "off" || wanted === "max") current = "4";
   var levels = LEVELS[current];
   for (var i = 0; i < levels.length; i += 1) {
     if (levels[i].id === wanted) { index = i; return; }
@@ -598,6 +658,7 @@ function setLevels(key) {
 document.getElementById("theme").addEventListener("click", function (event) {
   var dark = document.body.toggleAttribute("data-ds-dark-theme");
   event.currentTarget.setAttribute("aria-pressed", String(!dark));
+  event.currentTarget.textContent = dark ? "浅色主题" : "深色主题";
 });
 var levelSelect = document.getElementById("levels");
 levelSelect.value = current;

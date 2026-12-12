@@ -1,8 +1,8 @@
 @echo off
-rem dsh-codex-effort-slider installer (Windows wrapper).
+rem dsh-codex-model-selector installer (Windows wrapper).
 rem Runs install-profile.ps1 with the execution policy bypassed for this run only
 rem (no machine-wide policy change). Pass through args, e.g.:
-rem   install.cmd -Profile tui
+rem   install.cmd -Profile web
 rem   install.cmd -Uninstall
 setlocal
 set "SCRIPT=%~dp0install-profile.ps1"

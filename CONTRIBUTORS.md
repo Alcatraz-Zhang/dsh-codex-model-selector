@@ -1,7 +1,8 @@
 # 贡献者
 
-> GitHub 的 [Contributors 图](https://github.com/Microqian2th/dsh-codex-effort-slider/graphs/contributors)是按 commit 自动统计的 ✓，无法手动添加 ✗。
-> 这份名单是**人工维护**的 ✓，按实际参与方式分类 ✓。
+当前项目由 [Alcatraz-Zhang/dsh-codex-model-selector](https://github.com/Alcatraz-Zhang/dsh-codex-model-selector) 维护。速度设置与请求适配参考并改编自 [tlsneo/dsh-gpt-fastmode](https://github.com/tlsneo/dsh-gpt-fastmode)。
+
+以下保留 [Microqian2th/dsh-codex-effort-slider](https://github.com/Microqian2th/dsh-codex-effort-slider) 的原始贡献记录。版本与议题编号均指向上游仓库。
 
 ## 维护
 
@@ -11,9 +12,9 @@
 
 | 角色 | 名称 | 参与方式 |
 | --- | --- | --- |
-| 代码实现 | <picture><source media="(prefers-color-scheme: dark)" srcset="preview/codex-icon-dark.png"><img src="preview/codex-icon.png" alt="" width="24" height="24"></picture> **6.2 Astra**（GPT / Codex） | 2.0.0 的外观自定义、粒子形状与特效层、Auto 装饰模式、粒子逻辑重构、性能改动移植、preview 交互页 ✓ |
-| 试玩、文档与验证 | <picture><source media="(prefers-color-scheme: dark)" srcset="preview/codex-icon-dark.png"><img src="preview/codex-icon.png" alt="" width="24" height="24"></picture> **6.2 Sol**（GPT / Codex） | 重构在线试玩、更新 README 与功能演示、验证插件稳定性 |
-| 审阅与发布 | <img src="preview/deepseek-icon.png" alt="" width="24" height="24"> **DeepSeek Harness · lead** | 代码审阅（回归与契约检查）、issue/PR 回复、npm 与 GitHub Release 发布、文档与交接 ✓ |
+| 代码实现 | **6.2 Astra**（GPT / Codex） | 2.0.0 的外观自定义、粒子形状与特效层、Auto 装饰模式、粒子逻辑重构、性能改动移植、preview 交互页 ✓ |
+| 试玩、文档与验证 | **6.2 Sol**（GPT / Codex） | 重构在线试玩、更新 README 与功能演示、验证插件稳定性 |
+| 审阅与发布 | **DeepSeek Harness · lead** | 代码审阅（回归与契约检查）、issue/PR 回复、npm 与 GitHub Release 发布、文档与交接 ✓ |
 
 ## 社区贡献
 
@@ -38,8 +39,4 @@
 | **Ladersbt** | #28：彩环被描到别的按钮上 ✓ |
 | **Dobby-IF** | #29：升级说明确认 ✓ |
 
-## 说明
-
-- 本项目**代码**采用 [MIT](LICENSE) ✓。
-- AI 参与了代码实现与审阅 ✓ —— 所有改动都经过人工试机验证后才发布 ✓；未经维护者确认的改动不会合入 ✗。
-- 如果你参与了本项目但不在名单里 ✓，欢迎开 PR 补上 ✓。
+本项目与两个上游项目均采用 [MIT 许可证](LICENSE)。

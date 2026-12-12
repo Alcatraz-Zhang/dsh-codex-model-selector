@@ -8,7 +8,7 @@
 
   用法：
     pwsh -File install-profile.ps1                    # 装进 desktop
-    pwsh -File install-profile.ps1 -Profile tui       # 装进别的 profile
+    pwsh -File install-profile.ps1 -Profile web       # 装进别的 profile
     pwsh -File install-profile.ps1 -WhatIf            # 只看要做什么，不落盘
     pwsh -File install-profile.ps1 -Uninstall         # 卸载（还原依赖与 bundles）
 
@@ -23,7 +23,7 @@
 [CmdletBinding()]
 param(
   [string]$Profile = "desktop",
-  [string]$DshHome = $(if ($env:DSH_HOME) { $env:DSH_HOME } else { Join-Path $env:USERPROFILE ".dsh" }),
+  [string]$DshHome = $(if ($env:DSH_HOME) { $env:DSH_HOME } else { Join-Path $HOME ".dsh" }),
   [string]$PluginDir = "",
   [switch]$Uninstall,
   [switch]$WhatIf
@@ -40,7 +40,8 @@ $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 function Say($message) { Write-Host "  $message" }
 function Fail($message) { Write-Host "✗ $message" -ForegroundColor Red; exit 1 }
 
-Write-Host "`n=== dsh-codex-effort-slider 安装器 ===" -ForegroundColor Cyan
+$name = "dsh-codex-model-selector"
+Write-Host "`n=== $name 安装器 ===" -ForegroundColor Cyan
 Say "DSH home     : $DshHome"
 Say "profile      : $Profile"
 Say "插件目录     : $PluginDir"
@@ -58,10 +59,9 @@ if (-not $Uninstall) {
   $pluginManifest = Join-Path $PluginDir "package.json"
   if (-not (Test-Path $pluginManifest)) { Fail "插件目录里没有 package.json：$PluginDir" }
   $plugin = Get-Content $pluginManifest -Raw -Encoding utf8 | ConvertFrom-Json
-  if ($plugin.name -ne "dsh-codex-effort-slider") { Fail "插件 package.json 的包名不匹配" }
+  if ($plugin.name -ne $name) { Fail "插件 package.json 的包名不匹配" }
   if (-not $plugin.dsh.bundle.patch) { Fail "插件没有声明 dsh.bundle.patch（DSH 需要它来挂进组合包）" }
 }
-$name = if ($Uninstall) { "dsh-codex-effort-slider" } else { $plugin.name }
 
 # ── 读 profile 清单 ────────────────────────────────────────────────────────
 $raw = Get-Content $manifestPath -Raw -Encoding utf8
@@ -79,7 +79,7 @@ if ($Uninstall) {
   $bundles = @($manifest.dsh.profile.bundles | Where-Object { $_ -ne $name })
 } else {
   $manifest.dependencies | Add-Member -NotePropertyName $name -NotePropertyValue $depSpec -Force
-  $bundles = @($manifest.dsh.profile.bundles)
+  $bundles = @($manifest.dsh.profile.bundles | Where-Object { $_ })
   if ($bundles -notcontains $name) { $bundles += $name }
 }
 if (-not $manifest.dsh.PSObject.Properties["profile"]) {
@@ -154,5 +154,5 @@ if ($Uninstall) {
   Write-Host "`n卸载完成。完全退出并重开 DSH Desktop 后生效。`n" -ForegroundColor Green
 } else {
   Write-Host "`n安装完成 ✅  现在**完全退出并重开** DSH Desktop（关窗口不够，要退出进程）。" -ForegroundColor Green
-  Write-Host "重开后打开模型菜单，『推理等级』那一行下面就会出现滑条。`n"
+  Write-Host "重开后打开模型菜单。GPT 模型显示闪电按钮，支持推理等级的模型显示滑条。`n"
 }

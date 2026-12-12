@@ -1,22 +1,25 @@
 {
-  "name": "dsh-codex-effort-slider",
-  "version": "2.0.4",
+  "name": "dsh-codex-model-selector",
+  "version": "1.0.0",
   "icon": "./icon.png",
-  "description": "Codex 风格的推理等级滑条：把 DSH 输入框工具行的推理等级档位换成一条可拖动的连续滑条 / A Codex-style reasoning-effort slider for DeepSeek Harness",
+  "description": "在 DSH 模型菜单中独立调节推理强度和 GPT 请求速度。 / Adjust reasoning effort and GPT request speed independently in the DSH model menu.",
   "license": "MIT",
-  "author": "Microqian2th",
+  "author": "Alcatraz-Zhang",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Microqian2th/dsh-codex-effort-slider.git"
+    "url": "git+https://github.com/Alcatraz-Zhang/dsh-codex-model-selector.git"
   },
   "bugs": {
-    "url": "https://github.com/Microqian2th/dsh-codex-effort-slider/issues"
+    "url": "https://github.com/Alcatraz-Zhang/dsh-codex-model-selector/issues"
   },
-  "homepage": "https://github.com/Microqian2th/dsh-codex-effort-slider#readme",
+  "homepage": "https://github.com/Alcatraz-Zhang/dsh-codex-model-selector#readme",
   "keywords": [
     "dsh",
     "dsh-plugin",
     "deepseek-harness",
+    "codex",
+    "model-selector",
+    "service-tier",
     "reasoning-effort",
     "slider",
     "ui"
@@ -26,23 +29,30 @@
   "exports": {
     ".": "./lib/index.js",
     "./client": "./lib/client.js",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.png"
   },
   "files": [
     "icon.png",
-    "lib/index.js",
-    "lib/client.js",
+    "lib",
+    "locale",
     "cordis.patch.yml",
     "screenshots.json",
     "install-profile.ps1",
     "install.cmd",
+    "pack-dist.ps1",
     "LICENSE",
     "test",
-    "preview",
-    "README.md", "CONTRIBUTORS.md"
+    "preview/make-preview.mjs",
+    "preview/panel.html",
+    "preview/screenshots/model-selector.png",
+    "preview/screenshots/v2-slider-settings.png",
+    "README.md",
+    "CONTRIBUTORS.md"
   ],
   "scripts": {
-    "test": "node test/client.test.mjs",
+    "test": "node test/client.test.mjs && node test/host.test.mjs",
     "preview": "node preview/make-preview.mjs",
     "pack": "powershell -NoProfile -ExecutionPolicy Bypass -File ./pack-dist.ps1"
   },
@@ -55,7 +65,15 @@
     },
     "client": {
       "platform": "web",
-      "immediately": true
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-model-selection"
+      ]
     }
-  }
+  },
+  "contributors": [
+    "Microqian2th",
+    "tlsneo"
+  ]
 }

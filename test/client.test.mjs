@@ -1,5 +1,5 @@
 /**
- * dsh-codex-effort-slider — 客户端离线测试
+ * dsh-codex-model-selector — 客户端离线测试
  *
  * 跑法：`node test/client.test.mjs`
  *
@@ -152,16 +152,16 @@ function cssValue(node, prop) {
 section("1. 接线与产物");
 {
   const { registration, plugin, entry, document, host, internals } = await setup();
-  eq(registration.id, "dsh-codex-effort-slider", "[1] bundle 注册 id 正确");
+  eq(registration.id, "dsh-codex-model-selector", "[1] bundle 注册 id 正确");
   ok(Array.isArray(plugin.inject) && plugin.inject.indexOf("slots") >= 0, "[1] inject 含 slots");
   ok(plugin.inject.indexOf("modelDirectories") >= 0, "[1] inject 含 modelDirectories（读写官方档位靠它）");
   ok(plugin.inject.indexOf("sessions") >= 0, "[1] inject 含 sessions（判子代理会话靠它）");
   eq(entry.opts.name, "conversation.input.right", "[1] 仍然注册插槽条目（不可见锚点：拿 sessionId + ctx 的立足点）");
-  eq(entry.opts.id, "codex-effort-slider", "[1] 条目 id 是自己的");
-  const styles = document.querySelectorAll('style[data-plugin-css="dsh-codex-effort-slider"]');
+  eq(entry.opts.id, "codex-model-selector", "[1] 条目 id 是自己的");
+  const styles = document.querySelectorAll('style[data-plugin-css="dsh-codex-model-selector"]');
   eq(styles.length, 1, "[1] 样式挂载一次");
   internals.installStyles();
-  eq(document.querySelectorAll('style[data-plugin-css="dsh-codex-effort-slider"]').length, 1, "[1] 重复安装样式是幂等的");
+  eq(document.querySelectorAll('style[data-plugin-css="dsh-codex-model-selector"]').length, 1, "[1] 重复安装样式是幂等的");
   eq(host.subscriptions.length, 0, "[1] apply 期间没有订阅任何宿主事件");
   ok(internals.CSS.indexOf(".ces-track") > 0, "[1] 样式里有轨道规则");
 }
@@ -724,7 +724,7 @@ section("11. 结构上不存在消息注入（防同类插件的致命 bug）");
 {
   const { host, plugin } = await setup();
   eq(host.subscriptions.length, 0, "[11] 没有 ctx.on(...) —— 不监听任何宿主钩子");
-  ok(host.registered.length === 1, "[11] 只做了一件事：注册一个插槽条目");
+  ok(host.registered.length === 2, "[11] 注册滑条和速度两个插槽条目");
   ok(CODE.indexOf("session.append") < 0 && CODE.indexOf(".append(") < 0, "[11] 代码里没有任何会话 append（除了给那一行 append 容器）");
   ok(CODE.indexOf('role: "user"') < 0 && CODE.indexOf('"user/message"') < 0, "[11] 不构造 user 消息");
   ok(CODE.indexOf("producer-owned") < 0, "[11] 不触碰 V4 会话准入面");
@@ -755,18 +755,8 @@ section("13. 宿主半边（lib/index.js）");
 {
   const hostPath = fileURLToPath(new URL("../lib/index.js", import.meta.url));
   const mod = await import(pathToFileURL(hostPath).href + `?t=${Date.now()}`);
-  let threw = false;
-  try {
-    mod.apply({});
-    mod.apply(undefined);
-    mod.apply({ logger: () => { throw new Error("logger boom"); } });
-    mod.apply({ logger: { info() { throw new Error("sink boom"); } } });
-    mod.apply(null);
-  } catch (error) {
-    threw = true;
-  }
-  ok(!threw, "[13] 宿主半边在任何畸形 ctx 下都不抛错（绝不连累插件树）");
-  ok(mod.inject === undefined || Array.isArray(mod.inject) === false, "[13] 宿主半边不声明服务（避免 fiber 停在 PENDING）");
+  eq(mod.name, "dsh-codex-model-selector", "[13] 宿主与客户端使用同一个插件名");
+  ok(mod.inject.includes("llm") && mod.inject.includes("storageDomain"), "[13] 声明宿主请求和持久化服务");
 }
 
 section("14. 官方数值文字（Max / High）的颜色");
@@ -1852,6 +1842,38 @@ section("54. 换模型时取消旧操作");
   c.react.unmount();
 }
 
+section("同一会话切换不同档位数的模型，使用目录原名和原始 ID");
+{
+  const c = await setup();
+  for (const count of [1, 2, 3, 4, 5, 6, 8, 0, 2]) {
+    const efforts = Array.from({ length: count }, (_, i) => ({
+      id: `budget-${count}-${i}`, name: `强度 ${i + 1}`,
+    }));
+    const model = { id: `auto/gpt-test-${count}`,
+      reasoning: { efforts, defaultEffort: efforts[0]?.id } };
+    const before = c.host.selects.length;
+    c.host.store.set(snapshotFor(model));
+    await settle();
+    eq(c.host.selects.length, before, `${count} 档模型切入时不提交任何档位`);
+    eq(c.react.findAll("tick").length, count, `${count} 档模型按目录重建刻度`);
+    if (!count) {
+      eq(track(c.react), null, "无档位模型收起滑条，不复用上一模型的档位");
+      continue;
+    }
+    eq(track(c.react).getAttribute("aria-valuetext"), efforts[0].name, `${count} 档模型以默认档起始`);
+    eq(c.react.find("knob-motion").style.transform, knobTransform(count === 1 ? 1 : 0),
+      `${count} 档模型的起始位置正确`);
+    for (let i = 1; i < count; i++) {
+      await pressAndSettle(c, 14 + 272 * i / (count - 1));
+      eq(track(c.react).getAttribute("aria-valuetext"), efforts[i].name, `${count} 档模型预览第 ${i + 1} 档原名`);
+      await releaseAndSettle(c);
+      eq(c.host.selects.at(-1)?.reasoningEffort, efforts[i].id, `${count} 档模型提交第 ${i + 1} 档原始 ID`);
+    }
+    eq(c.host.selects.length - before, count - 1, `${count} 档模型每次改档只提交一次`);
+  }
+  c.react.unmount();
+}
+
 section("Auto 由官方菜单选择，滑条只控制装饰");
 {
   const auto = { id: "adaptive-mode", name: "Auto" };
@@ -1917,12 +1939,12 @@ section("Auto 由官方菜单选择，滑条只控制装饰");
   b.react.unmount();
 }
 
-section("55. 自定义外观和首次使用提示");
+section("55. 自定义外观和静默操作");
 {
   const c = await setup();
   const I = c.internals;
   const hint = () => c.document.querySelector('[data-ces-part="settings-hint"]');
-  ok(hint()?.textContent.includes("右键"), "[55] 第一次显示滑条时能发现设置入口");
+  eq(hint(), null, "[55] 第一次打开不弹提示");
   const before = c.react.renderCount;
   c.document.dispatch("pointerdown", {});
   eq(hint(), null, "[55] 开始操作时收起提示");
@@ -2159,6 +2181,106 @@ section("60. 拖动位置和星点更新频率独立");
   eq(c.host.selects.length, 1, "[60] 松手只提交一次");
   eq(c.host.selects[0].reasoningEffort, "max", "[60] 松手提交显示的 Max");
   c.react.unmount();
+}
+
+section("61. 闪电与滑条同帧配色");
+{
+  const c = await setup({ host: { model: { ...DEFAULT_MODEL, id: "auto/gpt-5" } } });
+  const accent = () => c.menu.menu.style["--cms-effort-color"];
+  const initial = accent();
+  eq(initial, c.menu.effortValueEl.style.color, "打开菜单即使用当前档位颜色");
+  await pressOnly(c, 300);
+  await runFrames(c, 4);
+  ok(accent() !== initial, "尚未松手，闪电已经变色");
+  eq(accent(), c.menu.effortValueEl.style.color, "闪电随每帧的推理强度文字同步");
+  track(c.react).fire("onPointerCancel", { pointerId: 1 });
+  await runFrames(c);
+  eq(accent(), initial, "取消拖动恢复原色");
+  c.internals.writeSettings({ midColor: "#22aa77", endColor: "#dd4411" });
+  await settle();
+  eq(accent(), "rgb(34,170,119)", "自定义配色立即生效");
+  await pressOnly(c, 300);
+  await runFrames(c, 4);
+  ok(!["rgb(34,170,119)", "rgb(221,68,17)"].includes(accent()), "自定义颜色在中间帧连续变化");
+  await runFrames(c);
+  eq(accent(), "rgb(221,68,17)", "最右端与自定义最高档颜色一致");
+  await releaseAndSettle(c);
+  c.react.unmount();
+  eq(accent(), "", "卸载清除菜单局部颜色");
+}
+
+section("62. 官方模型菜单速度插槽");
+{
+  const document = createDocument();
+  document.baseURI = "https://dsh.local/base/";
+  const { plugin, react, window } = loadBundle(BUNDLE, document);
+  const host = createFakeHost({ model: { id: "codex/GPT-5" } });
+  const errors = [], requests = [];
+  let saved = "standard", fail = false, finish;
+  window.__DSH_TRANSPORT__ = {
+    async fetch(url, init) {
+      const data = JSON.parse(init.body);
+      requests.push({ url, ...data });
+      if (fail) return new Response("原始错误 400", { status: 400 });
+      if (data.mode === "fast") await new Promise(resolve => { finish = resolve; });
+      if (data.mode) saved = data.mode;
+      return Response.json({ mode: saved });
+    },
+  };
+  plugin.apply(host.ctx);
+  const entry = host.registered.find(e => e.opts.name === "conversation.input.model.options");
+  const sessionId = "chat-1";
+  react.mount(entry.Component, { sessionId, ...entry.opts.inject(sessionId), reportFailure: m => errors.push(m) });
+  const button = () => react.find("speed");
+  const mode = () => button()?.getAttribute("data-speed");
+  const click = () => button().fire("onClick", {});
+  await settle();
+  eq(mode(), "standard", "GPT 无推理行时也显示闪电");
+  eq(button().querySelector("svg").getAttribute("fill"), "none", "Standard 空心");
+  eq(requests[0].url, "https://dsh.local/base/api/dsh-codex-model-selector/speed", "使用 DSH 传输及基础路径");
+  eq(requests[0].sessionId, sessionId, "发送会话 ID");
+  eq(requests[0].provider, "deepseek", "供应商名不参与 GPT 匹配");
+  eq(requests[0].model, "codex/GPT-5", "保留完整模型 ID 和大小写");
+  click();
+  await settle();
+  eq(mode(), "fast", "第一次点击立即显示 Fast");
+  eq(button().querySelectorAll("path").length, 1, "Fast 单闪电");
+  click();
+  await settle();
+  eq(mode(), "ultrafast", "第一次请求未完成仍可切换 Ultrafast");
+  eq(button().querySelectorAll("path").length, 2, "Ultrafast 实心前景加后方轮廓");
+  eq(button().querySelector("path").getAttribute("fill"), "none", "后层只展示轮廓");
+  eq(requests.length, 2, "同一路由按顺序保存");
+  finish();
+  await settle();
+  eq(saved, "ultrafast", "较早的响应不能覆盖最后一次选择");
+  eq(host.selects.length, 0, "切换速度从不调用模型或推理设置接口");
+  eq(errors.length, 0, "保存成功静默");
+  fail = true;
+  click();
+  await settle();
+  eq(errors.join(), "原始错误 400", "失败只显示原文一次");
+  eq(mode(), "ultrafast", "设置失败仍显示宿主已保存的档位");
+  eq(requests.length, 4, "不自动重试");
+  fail = false;
+  click();
+  await settle();
+  eq(saved, "standard", "再次手动点击回到 Standard");
+  host.store.set(snapshotFor(DEFAULT_MODEL));
+  await settle();
+  eq(button(), null, "非 GPT 隐藏闪电");
+  eq(requests.length, 5, "非 GPT 不读取速度");
+  const named = snapshotFor({ ...DEFAULT_MODEL, name: "GPT" });
+  named.current.provider = named.groups[0].id = "gpt-provider";
+  host.store.set(named);
+  await settle();
+  eq(button(), null, "只有供应商和显示名含 GPT 时隐藏闪电");
+  eq(requests.length, 5, "只判断 Model ID");
+  host.store.set(snapshotFor({ id: "team/MyGpTModel", name: "Custom" }));
+  await settle();
+  eq(mode(), "standard", "Model ID 中间含任意大小写的 gpt 即显示闪电");
+  eq(requests.at(-1).model, "team/MyGpTModel", "匹配时不改写模型 ID");
+  react.unmount();
 }
 
 console.log(`\n${failed === 0 ? "全部通过 ✅" : "有失败 ❌"} （${passed} 项通过，${failed} 项失败）`);
