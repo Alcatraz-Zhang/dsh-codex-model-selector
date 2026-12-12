@@ -26,7 +26,9 @@ Ultrafast 再点一次回到 Standard，清除当前组合的速度设置。DSH 
 
 ### DS Bot 详情面板
 
-从 1.1.0 开始，在 DSH 中同时启用 [DS Bot](https://github.com/Fei-Craft/DS-Bot) 和本插件，打开右侧「详情 → 模型」。使用 GPT 模型时，点击「模型」左边的闪电即可切换速度。**Standard 固定灰色，Fast 和 Ultrafast 使用 DS Bot 滑条的主题色，拖动时不变色。** 模型下拉框、推理滑条、档位和重置按钮都由 DS Bot 原生控制。
+在 DSH 中同时启用 [DS Bot](https://github.com/Fei-Craft/DS-Bot) 和本插件，打开右侧「详情 → 模型」。使用 GPT 模型时，点击「思考强度」左侧的闪电即可切换速度。模型没有推理滑条时，闪电显示在「模型」左侧。
+
+**Standard 固定灰色，Fast 和 Ultrafast 使用 DS Bot 滑条的主题色，拖动时不变色。** 模型下拉框、推理滑条、档位和重置按钮都由 DS Bot 原生控制。
 
 ![同一个 High 档下的 DS Bot 模型面板。左为浅色，右为深色，从上到下为 Standard、Fast、Ultrafast。](preview/screenshots/ds-bot.png)
 
@@ -43,7 +45,7 @@ Ultrafast 再点一次回到 Standard，清除当前组合的速度设置。DSH 
 
 ## 安装
 
-使用 DS Bot 时，请将本插件升级到 `1.1.0` 或更新版本。无需重装 DS Bot。
+`1.1.0` 在 DS Bot 的「模型」旁显示闪电。`1.1.1` 起，闪电优先显示在「思考强度」旁。无需重装 DS Bot。
 
 已通过 npm 安装的用户，在「已安装插件 → Codex 模型选择器 → 版本」点击「重新检查」，选择新版本并点击「更新」，按提示重启 DSH。从 Git 分支切换到 npm 时，先卸载分支版选择器，再用下方包名安装。
 
@@ -98,7 +100,7 @@ github:Alcatraz-Zhang/dsh-codex-model-selector#feature/codex-model-selector
 
 [请求适配](lib/bridge.js)依赖 DSH 的 pi-ai 适配器内部方法 `streamWithSnapshot`，在单次对话请求的 `onPayload` 中写入顶层参数。标题等标记了其他用途的请求不受影响。若没有可用的 pi-ai 适配器，保存加速设置会显示错误。DSH 更新内部接口后可能需要适配。
 
-DS Bot 使用自己的模型菜单。本插件通过 DSH 的 `shell.overlay` 读取当前 Bot 和模型，在详情面板的标题中挂载按钮。DS Bot 会将请求中的会话 ID 改写为缓存键。宿主通过本次请求的 `AbortSignal` 找回原会话 ID，使共享缓存的会话仍能分别记住速度。原始 ID 不会写入上游请求。DS Bot 若调整面板结构或内部接口，按钮可能无法显示。
+DS Bot 使用自己的模型菜单。本插件通过 DSH 的 `shell.overlay` 读取当前 Bot 和模型，在详情面板的「思考强度」或「模型」标签旁挂载按钮。DS Bot 会将请求中的会话 ID 改写为缓存键。宿主通过本次请求的 `AbortSignal` 找回原会话 ID，使共享缓存的会话仍能分别记住速度。原始 ID 不会写入上游请求。DS Bot 若调整面板结构或内部接口，按钮可能无法显示。
 
 已在 DSH `0.2.2-rc.5` 和 `ds-bot@0.4.12` 上做组件级验证。面板截图使用 DS Bot 的原生模型组件和示例数据。请求测试使用本地模拟网关，覆盖 Chat Completions 和 Responses。实际供应商支持情况需以服务端返回为准。
 
