@@ -20,16 +20,30 @@ const snapshot = Object.freeze({
   }),
 });
 
-async function fixture(records = new Map()) {
+async function fixture(records = new Map(), firstListener) {
   const disposers = [];
   const adapter = new Adapter();
   const agents = new Map();
   const adapters = new Map([["gateway", { adapter }], ["second", { adapter }]]);
   let endpoint, sync;
+  const listeners = firstListener ? [firstListener] : [];
+  function dispatch(request) {
+    const queue = listeners.slice();
+    function next() {
+      const listener = queue.shift();
+      return listener ? listener(request, next) : adapter.streamWithSnapshot(request, snapshot);
+    }
+    return next();
+  }
   const ctx = {
     effect(fn) { disposers.push(fn()); },
     inject(services, fn) { fn(ctx); },
-    on(event, handler) { assert.equal(event, "llm/adapters-updated"); sync = handler; },
+    on(event, handler, { prepend } = {}) {
+      if (event === "llm/adapters-updated") { sync = handler; return; }
+      assert.equal(event, "llm/stream");
+      if (prepend) listeners.unshift(handler);
+      else listeners.push(handler);
+    },
     connection: { fetch: { register(route) { endpoint = route; return () => { endpoint = null; }; } } },
     agents, llm: { adapters },
     sessionController: { resolveAgent: async () => ({ error: new Error("Session is closed") }) },
@@ -66,11 +80,66 @@ async function fixture(records = new Map()) {
     assert.deepEqual(await send({ ...selection, mode }), { mode });
   }
   return {
-    adapter, adapters, sync, send, set,
+    adapter, adapters, sync, send, set, dispatch,
+    listen: handler => ctx.on("llm/stream", handler),
     stream: selection => adapter.streamWithSnapshot(selection, snapshot),
     dispose() { for (const dispose of disposers.reverse()) dispose(); },
   };
 }
+
+test("DS Bot cache affinity preserves each conversation in either plugin load order", async () => {
+  const shared = "h:session:" + "a".repeat(54);
+  for (const botFirst of [true, false]) {
+    // DS Bot 0.4 rewrites a frozen request by re-entering llm.stream.
+    // A mutable request is changed in place. Either way its signal survives.
+    function affinity(request, next) {
+      if (request.sessionId === shared) return next();
+      if (Object.isFrozen(request)) return f.dispatch(Object.freeze({ ...request, sessionId: shared }));
+      request.sessionId = shared;
+      return next();
+    }
+    const f = await fixture(new Map(), botFirst ? affinity : undefined);
+    if (!botFirst) f.listen(affinity);
+    const sent = [];
+    f.listen(async (request, next) => {
+      await Promise.resolve(); // provider gate can defer adapter dispatch
+      sent.push(request.sessionId);
+      const config = next();
+      return config.onPayload ? config.onPayload({}) : {};
+    });
+    const fork = { ...route, sessionId: "fork" };
+    await f.set(route, "fast");
+    await f.set(fork, "ultrafast");
+    const request = selection => ({ ...selection, signal: new AbortController().signal });
+    const main = Object.freeze(request(route));
+    const results = await Promise.all([
+      f.dispatch(main),
+      f.dispatch(Object.freeze(request(fork))),
+      f.dispatch(request({ ...route, sessionId: "standard" })),
+      f.dispatch(request(route)),
+      f.dispatch({ ...main, purpose: "aside" }),
+      f.dispatch(request({ ...route, provider: "second" })),
+      f.dispatch(request({ ...route, model: "other/gpt-5" })),
+      f.dispatch(request({ ...route, model: "deepseek" })),
+      f.dispatch(request({ ...route, sessionId: shared })),
+      f.dispatch({ ...route }),
+    ]);
+    assert.deepEqual(results, [
+      { service_tier: "fast" }, { service_tier: "ultrafast" }, {}, { service_tier: "fast" },
+      {}, {}, {}, {}, {}, {},
+    ]);
+    assert.deepEqual(sent, results.map(() => shared));
+    assert.equal(main.sessionId, route.sessionId);
+    assert.deepEqual(await f.stream(route).onPayload({}), { service_tier: "fast" });
+    const reused = new AbortController().signal;
+    assert.deepEqual(await Promise.all([
+      f.dispatch({ ...route, signal: reused }), f.dispatch({ ...fork, signal: reused }),
+    ]), [{}, {}]);
+    await f.set(route, "standard");
+    assert.deepEqual(await f.dispatch(main), {});
+    f.dispose();
+  }
+});
 
 test("exact tiers, gateway IDs and independent preferences survive reload", async () => {
   const records = new Map();

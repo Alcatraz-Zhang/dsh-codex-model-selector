@@ -1,6 +1,6 @@
 # DSH Codex Model Selector
 
-在 DeepSeek Harness 的模型菜单里，点击左上角的闪电切换 GPT 请求速度，拖动 Thinking Effort 滑条调整推理强度。**Standard 的空心闪电保持灰色，Fast 和 Ultrafast 的闪电随滑条变色。** 两项设置互不改变。
+在 DeepSeek Harness 普通会话的模型菜单里，点击左上角的闪电切换 GPT 请求速度，拖动 Thinking Effort 滑条调整推理强度。**Standard 的空心闪电保持灰色，Fast 和 Ultrafast 的闪电随滑条变色。** 两项设置互不改变。
 
 ![浅色和深色主题各三行，从上到下为 Medium、High、Ultra，从左到右为 Standard、Fast、Ultrafast。](preview/screenshots/model-selector.png)
 
@@ -24,7 +24,17 @@ Ultrafast 再点一次回到 Standard，清除当前组合的速度设置。DSH 
 
 **加速可能额外计费。** 插件不探测档位能力、不查询订阅，也不修改供应商或网关配置。图标表示请求的档位，是否接受、实际速度与计费由网关和上游决定。成功时没有提示。上游报错由 DSH 原样处理，插件不重试、不降档，也不改写错误。可以手动切回 Standard 后再发送。DSH 和网关自身的错误呈现和重试策略仍然生效。
 
-### 推理滑条
+### DS Bot 详情面板
+
+从 1.1.0 开始，在 DSH 中同时启用 [DS Bot](https://github.com/Fei-Craft/DS-Bot) 和本插件，打开右侧「详情 → 模型」。使用 GPT 模型时，点击「模型」左边的闪电即可切换速度。**Standard 固定灰色，Fast 和 Ultrafast 使用 DS Bot 滑条的主题色，拖动时不变色。** 模型下拉框、推理滑条、档位和重置按钮都由 DS Bot 原生控制。
+
+![同一个 High 档下的 DS Bot 模型面板。左为浅色，右为深色，从上到下为 Standard、Fast、Ultrafast。](preview/screenshots/ds-bot.png)
+
+- 设置跟随详情面板中的 Bot，按其当前会话分段、供应商和完整模型 ID 保存。切换到新分段时默认使用 Standard，回到旧分段会恢复原设置。
+- 只在运行时挂载按钮。无需替换或修改 DS Bot 的安装文件和配置，停用本插件即可恢复原界面。
+- 支持在 DSH 中运行、使用 pi-ai 适配器的 Bot。独立版 DS Bot 和本地 CLI 引擎不在支持范围内。
+
+### 普通会话的推理滑条
 
 - 滑条从 DSH 当前模型的 `reasoning.efforts` 读取档位，保留顺序、名称和原始 ID。切换模型时重新生成刻度，优先显示会话已选档位，其次采用模型默认档位。只有一个手动档时滑块停在最右端。没有推理档位时隐藏滑条。
 - 拖动时只有 Fast 和 Ultrafast 的闪电跟随滑条实时变色，包括自定义配色。松手才提交推理等级，中断手势会撤销预览。键盘可用方向键、Home 和 End 调节。
@@ -32,6 +42,8 @@ Ultrafast 再点一次回到 Standard，清除当前组合的速度设置。DSH 
 - 右键滑条、触屏长按或按 Shift + F10 打开外观设置。可以修改动画、刻度、彩环、三段配色和星尘。外观设置保存在当前客户端，首次使用会沿用同一客户端中旧滑条的兼容设置。
 
 ## 安装
+
+npm 1.0.1 仅支持普通会话。试用 DS Bot 功能请按下方「从开发分支试用」安装本插件，或使用 1.1.0 的 ZIP。
 
 适用于带 Web 界面的 DSH Desktop 和 DSH Web。安装前建议停用旧版 `dsh-codex-effort-slider` 和 `@tlsneo/dsh-gpt-fastmode`，避免重复挂载滑条或重复写入速度参数。本插件独立运行，无需安装上述两个插件。
 
@@ -84,7 +96,9 @@ github:Alcatraz-Zhang/dsh-codex-model-selector#feature/codex-model-selector
 
 [请求适配](lib/bridge.js)依赖 DSH 的 pi-ai 适配器内部方法 `streamWithSnapshot`，在单次对话请求的 `onPayload` 中写入顶层参数。标题等标记了其他用途的请求不受影响。若没有可用的 pi-ai 适配器，保存加速设置会显示错误。DSH 更新内部接口后可能需要适配。
 
-已在 DSH `0.2.2-rc.5` 的模型选择组件、Cordis、存储和 pi-ai 适配器上做组件级验证。请求测试使用本地模拟网关，覆盖 Chat Completions 和 Responses。实际供应商支持情况需以服务端返回为准。
+DS Bot 使用自己的模型菜单。本插件通过 DSH 的 `shell.overlay` 读取当前 Bot 和模型，在详情面板的标题中挂载按钮。DS Bot 会将请求中的会话 ID 改写为缓存键。宿主通过本次请求的 `AbortSignal` 找回原会话 ID，使共享缓存的会话仍能分别记住速度。原始 ID 不会写入上游请求。DS Bot 若调整面板结构或内部接口，按钮可能无法显示。
+
+已在 DSH `0.2.2-rc.5` 和 `ds-bot@0.4.12` 上做组件级验证。面板截图使用 DS Bot 的原生模型组件和示例数据。请求测试使用本地模拟网关，覆盖 Chat Completions 和 Responses。实际供应商支持情况需以服务端返回为准。
 
 ## 来源与许可证
 

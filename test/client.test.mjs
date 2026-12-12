@@ -12,7 +12,7 @@
  */
 import { readFileSync, existsSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { createDocument, createFakeHost, createOfficialMenu, DEFAULT_MODEL, loadBundle, settle, snapshotFor, wait } from "./harness.mjs";
+import { createDocument, createFakeHost, createOfficialMenu, createStore, DEFAULT_MODEL, loadBundle, settle, snapshotFor, wait } from "./harness.mjs";
 
 const BUNDLE = fileURLToPath(new URL("../lib/client.js", import.meta.url));
 const SOURCE = readFileSync(BUNDLE, "utf8");
@@ -2286,6 +2286,95 @@ section("62. 官方模型菜单速度插槽");
   eq(mode(), "standard", "Model ID 中间含任意大小写的 gpt 即显示闪电");
   eq(requests.at(-1).model, "team/MyGpTModel", "匹配时不改写模型 ID");
   react.unmount();
+}
+
+section("63. DS Bot 详情面板与原生推理滑条");
+{
+  const document = createDocument();
+  document.baseURI = "https://dsh.local/";
+  const { plugin, react, window, observers } = loadBundle(BUNDLE, document);
+  const host = createFakeHost();
+  const bot = { id: "assistant", sessionId: "assistant-part-2", model: "proxy/codex/GPT-5" };
+  const ui = createStore({ view: "details", details: bot.id });
+  const roster = createStore({ byId: { [bot.id]: bot } });
+  const overlays = createStore([]);
+  const requests = [], notices = [];
+  host.ctx.slots.entries = name => name === "shell.overlay" ? overlays.getSnapshot() : [];
+  host.ctx.slots.subscribe = (name, listen) => overlays.subscribe(listen);
+  window.__DSH_TRANSPORT__ = {
+    async fetch(url, init) {
+      const request = JSON.parse(init.body);
+      requests.push(request);
+      if (request.mode === "ultrafast") return new Response("原始错误", { status: 400 });
+      return Response.json({ mode: request.mode ?? "standard" });
+    },
+  };
+
+  // 测试 DOM 只支持属性选择器，在此补齐 DS Bot 的面板结构。
+  const child = (parent, tag = "div") => parent.appendChild(document.createElement(tag));
+  const panel = child(document.body, "aside"), row = child(panel);
+  const title = child(row), inline = child(row), trigger = child(inline, "button");
+  const slider = child(inline);
+  const query = document.querySelector;
+  document.querySelector = q => q.startsWith("aside.bt-panel") ? panel : query(q);
+  panel.querySelector = q => q === ".bt-drawer-body .bt-drawer-model > .bt-model-inline" ? inline : null;
+  row.querySelector = q => q === ".bt-section-title" ? title : null;
+  inline.querySelector = q => q === ".bt-model-trigger" ? trigger : q.includes(".bt-effort-track") ? slider : null;
+  slider.style["--bt-effort-p"] = "0.5";
+  slider.style.getPropertyValue = key => slider.style[key];
+
+  plugin.apply(host.ctx);
+  const entry = host.registered.find(e => e.opts.name === "shell.overlay" && e.opts.id === "codex-model-selector-bot");
+  react.mount(entry.Component, { sessionId: "other-chat" });
+  const button = () => react.find("speed");
+  eq(button(), null, "未加载 DS Bot 时不接管面板");
+  let otherCalls = 0;
+  overlays.set([{ module: "another-plugin", options: { id: "bot" }, inject: () => { otherCalls++; } }]);
+  await settle();
+  eq(otherCalls, 0, "不调用其他插件的同名插槽");
+  // 0.2.2-rc.5 的 Web 发布版只有压缩后的加载器名，并不含包名。
+  overlays.set([{ registrant: "WC", options: { id: "bot" }, inject: () => ({
+    hooks: { ui, roster }, actions: { notice: m => notices.push(m) },
+  }) }]);
+  await settle();
+  ok(button() && title.contains(button()), "延迟注册后在模型标题中挂载闪电");
+  eq(requests[0]?.sessionId, bot.sessionId, "按详情所属 Bot 的当前会话分段读取，忽略背后的聊天");
+  eq(requests[0]?.provider, "proxy", "首个斜杠前为供应商");
+  eq(requests[0]?.model, "codex/GPT-5", "完整保留路由组和模型大小写");
+  button().fire("onClick", {});
+  await settle();
+  eq(requests[1].mode, "fast", "点击写入 Fast");
+  eq(button().getAttribute("data-speed"), "fast", "显示保存的档位");
+  eq(notices.length, 0, "Bot 保存成功静默");
+  const css = plugin.__internals.CSS;
+  ok(/\.cms-bot-speed \.cms-speed\{[^}]*color:var\(--bt-accent,/.test(css), "Bot 加速档跟随原生主题色");
+  ok(/\.cms-bot-speed \.cms-speed\[data-speed=standard\]\{color:var\(--bt-ink-3,/.test(css), "Bot 标准档固定使用主题灰色");
+  ok(!css.includes(".bt-effort-"), "不覆盖 DS Bot 的原生滑条样式");
+  eq(row.style["--cms-effort-color"], undefined, "不把标准会话的滑条配色注入 Bot 面板");
+  eq(slider.style["--bt-effort-p"], "0.5", "切换速度保留原生滑条位置");
+  ok(observers.every(o => !o.targets.includes(slider)), "插件不接管原生推理滑条");
+  button().fire("onClick", {});
+  await settle();
+  eq(notices.join(), "原始错误", "失败原文交给 Bot 提示一次");
+  eq(button().getAttribute("data-speed"), "fast", "保存失败保留已确认档位");
+  roster.set({ readOnly: true, byId: { [bot.id]: bot } });
+  await settle();
+  ok(button().hasAttribute("disabled"), "只读详情禁用速度按钮");
+  roster.set({ byId: { [bot.id]: { ...bot, model: "gpt-proxy/other" } } });
+  await settle();
+  eq(button(), null, "仅供应商含 GPT 时隐藏闪电");
+  eq(title.children.length, 0, "非 GPT 标题不残留额外容器");
+  ok(inline.contains(slider), "非 GPT 仍保留原生滑条");
+  eq(requests.length, 3, "失败不重试，非 GPT 不读取速度");
+  roster.set({ byId: { [bot.id]: { id: bot.id, appliedModel: "proxy/auto/gpt-x" } } });
+  await settle();
+  eq(requests.at(-1).sessionId, bot.id, "无独立分段时使用 Bot ID");
+  eq(requests.at(-1).model, "auto/gpt-x", "无显式选择时使用已生效的模型");
+  eq(plugin.__internals.botSelection({ ...bot, engine: "local-codex-cli" }), null, "不接管本地 CLI 引擎");
+  react.unmount();
+  eq(title.children.length, 0, "卸载移除闪电容器");
+  ok(observers.every(o => o.targets.length === 0), "卸载断开面板观察器");
+  eq(ui.listenerCount() + roster.listenerCount() + overlays.listenerCount(), 0, "卸载取消所有 Bot 订阅");
 }
 
 console.log(`\n${failed === 0 ? "全部通过 ✅" : "有失败 ❌"} （${passed} 项通过，${failed} 项失败）`);
