@@ -35,21 +35,31 @@ Ultrafast 再点一次回到 Standard，清除当前组合的速度设置。DSH 
 
 适用于带 Web 界面的 DSH Desktop 和 DSH Web。安装前建议停用旧版 `dsh-codex-effort-slider` 和 `@tlsneo/dsh-gpt-fastmode`，避免重复挂载滑条或重复写入速度参数。本插件独立运行，无需安装上述两个插件。
 
-### 从开发分支试用
+### 用 npm 包名安装
 
-当前版本尚未在 [DSH Market（`dshmarket`）](https://github.com/dsh-market/dsh-market) 上架。打开 DSH「插件 → 添加插件」，粘贴以下完整地址，保留 `#` 后的分支名。
+打开 DSH「插件 → 添加插件」，在「包名或地址」中输入以下包名，点击「安装」并启用。无需安装 DSH Market。
 
 ```text
-github:Alcatraz-Zhang/dsh-codex-model-selector#feature/codex-model-selector
+dsh-codex-model-selector
 ```
+
+如果镜像源尚未同步，请在安装窗口切换到 npm 官方源。新版本可能受 pnpm 最短发布时间限制，可以在输入框指定 `dsh-codex-model-selector@1.0.0`。
 
 使用 DSH Web 时也可以安装 pnpm 后运行
 
 ```sh
-dsh plugin --profile web add 'github:Alcatraz-Zhang/dsh-codex-model-selector#feature/codex-model-selector'
+dsh plugin --profile web add dsh-codex-model-selector@1.0.0
 ```
 
 安装后启用插件并重启 DSH。通过插件管理器安装的版本可以在同一面板卸载。
+
+### 从开发分支试用
+
+要试用独立分支上的代码，在「添加插件」中粘贴以下完整地址，保留 `#` 后的分支名。
+
+```text
+github:Alcatraz-Zhang/dsh-codex-model-selector#feature/codex-model-selector
+```
 
 ### Windows 桌面版
 
