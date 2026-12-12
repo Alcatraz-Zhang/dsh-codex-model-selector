@@ -2183,9 +2183,14 @@ section("60. 拖动位置和星点更新频率独立");
   c.react.unmount();
 }
 
-section("61. 闪电与滑条同帧配色");
+section("61. Standard 固定灰色，Fast 和 Ultrafast 使用滑条实时配色");
 {
   const c = await setup({ host: { model: { ...DEFAULT_MODEL, id: "auto/gpt-5" } } });
+  const css = c.internals.CSS;
+  const standard = css.match(/\.cms-speed\[data-speed="standard"\]\{([^}]*)\}/)?.[1];
+  ok(standard?.includes("color:var(--dsw-alias-label-tertiary,") && !standard.includes("--cms-effort-color"),
+    "Standard 使用独立的主题灰色，不读取滑条颜色");
+  ok(/\.cms-speed\{[^}]*color:var\(--cms-effort-color,/.test(css), "加速档使用滑条颜色变量");
   const accent = () => c.menu.menu.style["--cms-effort-color"];
   const initial = accent();
   eq(initial, c.menu.effortValueEl.style.color, "打开菜单即使用当前档位颜色");

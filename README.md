@@ -1,6 +1,6 @@
 # DSH Codex Model Selector
 
-在 DeepSeek Harness 的模型菜单里，点击左上角的闪电切换 GPT 请求速度，拖动 Thinking Effort 滑条调整推理强度。**形状表示速度，颜色跟随滑条。** 两项设置互不改变。
+在 DeepSeek Harness 的模型菜单里，点击左上角的闪电切换 GPT 请求速度，拖动 Thinking Effort 滑条调整推理强度。**Standard 的空心闪电保持灰色，Fast 和 Ultrafast 的闪电随滑条变色。** 两项设置互不改变。
 
 ![浅色和深色主题各三行，从上到下为 Medium、High、Ultra，从左到右为 Standard、Fast、Ultrafast。](preview/screenshots/model-selector.png)
 
@@ -14,7 +14,7 @@
 
 | 档位 | 图标 | 发往网关的请求体 |
 | --- | --- | --- |
-| Standard（默认） | 空心闪电 | 插件不添加或覆盖 `service_tier` |
+| Standard（默认） | 灰色空心闪电 | 插件不添加或覆盖 `service_tier` |
 | Fast | 实心单闪电 | `"service_tier": "fast"` |
 | Ultrafast | 两枚上下错开的叠放闪电 | `"service_tier": "ultrafast"` |
 
@@ -27,7 +27,7 @@ Ultrafast 再点一次回到 Standard，清除当前组合的速度设置。DSH 
 ### 推理滑条
 
 - 滑条从 DSH 当前模型的 `reasoning.efforts` 读取档位，保留顺序、名称和原始 ID。切换模型时重新生成刻度，优先显示会话已选档位，其次采用模型默认档位。只有一个手动档时滑块停在最右端。没有推理档位时隐藏滑条。
-- 拖动时闪电与滑条实时变色，包括自定义配色。松手才提交推理等级，中断手势会撤销预览。键盘可用方向键、Home 和 End 调节。
+- 拖动时只有 Fast 和 Ultrafast 的闪电跟随滑条实时变色，包括自定义配色。松手才提交推理等级，中断手势会撤销预览。键盘可用方向键、Home 和 End 调节。
 - 如果模型提供 Auto，在「推理等级」原生列表中选中它后，滑条只改变装饰效果。选回手动档即可恢复调节。
 - 右键滑条、触屏长按或按 Shift + F10 打开外观设置。可以修改动画、刻度、彩环、三段配色和星尘。外观设置保存在当前客户端，首次使用会沿用同一客户端中旧滑条的兼容设置。
 
@@ -43,12 +43,12 @@ Ultrafast 再点一次回到 Standard，清除当前组合的速度设置。DSH 
 dsh-codex-model-selector
 ```
 
-如果镜像源尚未同步，请在安装窗口切换到 npm 官方源。新版本可能受 pnpm 最短发布时间限制，可以在输入框指定 `dsh-codex-model-selector@1.0.0`。
+如果镜像源尚未同步，请在安装窗口切换到 npm 官方源。新版本可能受 pnpm 最短发布时间限制，可以在输入框指定 `dsh-codex-model-selector@1.0.1`。
 
 使用 DSH Web 时也可以安装 pnpm 后运行
 
 ```sh
-dsh plugin --profile web add dsh-codex-model-selector@1.0.0
+dsh plugin --profile web add dsh-codex-model-selector@1.0.1
 ```
 
 安装后启用插件并重启 DSH。通过插件管理器安装的版本可以在同一面板卸载。

@@ -1,6 +1,6 @@
 {
   "name": "dsh-codex-model-selector",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "icon": "./icon.png",
   "description": "在 DSH 模型菜单中独立调节推理强度和 GPT 请求速度。 / Adjust reasoning effort and GPT request speed independently in the DSH model menu.",
   "license": "MIT",
