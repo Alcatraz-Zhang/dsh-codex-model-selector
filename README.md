@@ -43,7 +43,9 @@ Ultrafast 再点一次回到 Standard，清除当前组合的速度设置。DSH 
 
 ## 安装
 
-npm 1.0.1 仅支持普通会话。试用 DS Bot 功能请按下方「从开发分支试用」安装本插件，或使用 1.1.0 的 ZIP。
+使用 DS Bot 时，请将本插件升级到 `1.1.0` 或更新版本。无需重装 DS Bot。
+
+已通过 npm 安装的用户，在「已安装插件 → Codex 模型选择器 → 版本」点击「重新检查」，选择新版本并点击「更新」，按提示重启 DSH。从 Git 分支切换到 npm 时，先卸载分支版选择器，再用下方包名安装。
 
 适用于带 Web 界面的 DSH Desktop 和 DSH Web。安装前建议停用旧版 `dsh-codex-effort-slider` 和 `@tlsneo/dsh-gpt-fastmode`，避免重复挂载滑条或重复写入速度参数。本插件独立运行，无需安装上述两个插件。
 
@@ -55,12 +57,12 @@ npm 1.0.1 仅支持普通会话。试用 DS Bot 功能请按下方「从开发�
 dsh-codex-model-selector
 ```
 
-如果镜像源尚未同步，请在安装窗口切换到 npm 官方源。新版本可能受 pnpm 最短发布时间限制，可以在输入框指定 `dsh-codex-model-selector@1.0.1`。
+如果镜像源尚未同步，请在安装窗口切换到 npm 官方源。新版本可能受 pnpm 最短发布时间限制，可以在输入框指定 `dsh-codex-model-selector@1.1.0`。
 
 使用 DSH Web 时也可以安装 pnpm 后运行
 
 ```sh
-dsh plugin --profile web add dsh-codex-model-selector@1.0.1
+dsh plugin --profile web add dsh-codex-model-selector@1.1.0
 ```
 
 安装后启用插件并重启 DSH。通过插件管理器安装的版本可以在同一面板卸载。
