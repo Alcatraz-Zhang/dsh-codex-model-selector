@@ -36,6 +36,13 @@ async function fixture(records = new Map(), firstListener) {
     return next();
   }
   const ctx = {
+    get(name) { return ctx[name]; },
+    sessionProjections: {
+      snapshot(session, keys) {
+        assert.deepEqual(keys, ["subagent"]);
+        return { values: { subagent: session.identity } };
+      },
+    },
     effect(fn) { disposers.push(fn()); },
     inject(services, fn) { fn(ctx); },
     on(event, handler, { prepend } = {}) {
@@ -80,12 +87,135 @@ async function fixture(records = new Map(), firstListener) {
     assert.deepEqual(await send({ ...selection, mode }), { mode });
   }
   return {
-    adapter, adapters, sync, send, set, dispatch,
+    adapter, adapters, agents, ctx, sync, send, set, dispatch,
     listen: handler => ctx.on("llm/stream", handler),
     stream: selection => adapter.streamWithSnapshot(selection, snapshot),
     dispose() { for (const dispose of disposers.reverse()) dispose(); },
   };
 }
+
+const member = { ...route, teamId: "review", memberName: "审查:甲" };
+function child(selection, overrides = {}) {
+  const { sessionId, teamId, memberName } = selection;
+  return {
+    session: {
+      header: { origin: "subagent", parentSession: sessionId, delegationDepth: 1 },
+      identity: { mode: "continuable", label: `agent-teams:${teamId}:${memberName}`, seq: 5, ...overrides },
+      isOwnSeq: seq => seq >= 5,
+    },
+  };
+}
+
+test("staged speeds require a live captain only on write and a complete member identity", async () => {
+  const f = await fixture();
+  for (const invalid of [
+    { ...route, teamId: "review" }, { ...route, memberName: "甲" },
+    { ...member, teamId: "" }, { ...member, memberName: " " }, { ...member, memberName: 1 },
+    { ...member, teamId: null }, { ...member, childId: "child" }, { ...member, mode: "priority" },
+    { ...member, model: "deepseek" },
+  ]) await f.send(invalid, 400);
+  const write = { ...member, mode: "fast" };
+  assert.equal((await f.send(write, 409)).error, "captain session is not attached");
+  f.agents.set(route.sessionId, { model: { current: () => ({ provider: "second", model: "deepseek" }) } });
+  assert.match((await f.send({ ...write, provider: "missing" }, 409)).error, /adapter unavailable/);
+  assert.deepEqual(await f.send(write), { mode: "fast" });
+  f.agents.clear();
+  assert.deepEqual(await f.send(member), { mode: "fast" });
+  for (const other of [
+    route, { ...member, teamId: "other" }, { ...member, memberName: "审查:乙" },
+    { ...member, sessionId: "two" }, { ...member, model: "codex/GPT-5" }, { ...member, provider: "second" },
+  ]) assert.deepEqual(await f.send(other), { mode: "standard" });
+  f.dispose();
+});
+
+test("Agent Teams binds the first stream and cold resumes to the exact member, including DS Bot", async () => {
+  const records = new Map();
+  const staged = await fixture(records);
+  const second = { ...member, memberName: "乙" };
+  await staged.set(route, "ultrafast");
+  await staged.send({ ...member, mode: "fast" });
+  await staged.send({ ...second, mode: "ultrafast" });
+  staged.dispose();
+
+  const f = await fixture(records);
+  const firstChild = { ...route, sessionId: "child-a" };
+  const otherChild = { ...route, sessionId: "child-b" };
+  f.agents.set(firstChild.sessionId, child(member));
+  f.agents.set(otherChild.sessionId, child(second));
+  assert.deepEqual(await f.stream(firstChild).onPayload({}), { service_tier: "fast" });
+  assert.deepEqual(await f.stream(route).onPayload({}), { service_tier: "ultrafast" });
+  for (const selection of [
+    { ...firstChild, purpose: "summary" }, { ...firstChild, provider: "second" },
+    { ...firstChild, model: "codex/GPT-5" }, { ...firstChild, model: "deepseek" },
+  ]) assert.equal(f.stream(selection), options);
+
+  const cache = "h:session:" + "b".repeat(54);
+  f.listen((request, next) => request.sessionId === cache ? next() : f.dispatch({ ...request, sessionId: cache }));
+  const payload = async selection => {
+    const config = f.dispatch({ ...selection, signal: new AbortController().signal });
+    return config.onPayload?.({}) ?? {};
+  };
+  assert.deepEqual(await Promise.all([payload(firstChild), payload(otherChild), payload(route)]),
+    [{ service_tier: "fast" }, { service_tier: "ultrafast" }, { service_tier: "ultrafast" }]);
+  f.agents.set(route.sessionId, {});
+  await f.send({ ...member, mode: "standard" });
+  assert.deepEqual(await payload(firstChild), {});
+  assert.deepEqual(await payload(otherChild), { service_tier: "ultrafast" });
+  f.dispose();
+});
+
+test("member preferences ignore inherited descriptors, nested agents and unrelated sessions", async () => {
+  const f = await fixture();
+  await f.set(member, "fast");
+  const request = { ...route, sessionId: "child" };
+  const nested = child(member);
+  nested.session.header.delegationDepth = 2;
+  for (const agent of [
+    child(member, { seq: 4 }), child(member, { mode: "one-shot" }), child(member, { label: "other" }),
+    child({ ...member, sessionId: "other" }), child({ ...member, teamId: "other" }), nested,
+  ]) {
+    f.agents.set(request.sessionId, agent);
+    assert.equal(f.stream(request), options);
+  }
+  f.dispose();
+});
+
+test("the live child menu reads the effective speed and Standard clears both sources", async () => {
+  const f = await fixture();
+  const request = { ...route, sessionId: "child" };
+  await f.set(member, "fast");
+  await f.set(request, "ultrafast"); // existing per-session preference
+  Object.assign(f.agents.get(request.sessionId), child(member));
+  assert.deepEqual(await f.send(request), { mode: "ultrafast" });
+  assert.deepEqual(await f.stream(request).onPayload({}), { service_tier: "ultrafast" });
+  await f.send({ ...request, mode: "standard" });
+  assert.deepEqual(await f.send(member), { mode: "standard" });
+  assert.equal(f.stream(request), options);
+  await f.send({ ...member, mode: "fast" });
+  assert.deepEqual(await f.send(request), { mode: "fast" });
+  await f.send({ ...request, mode: "ultrafast" });
+  assert.deepEqual(await f.send(member), { mode: "ultrafast" });
+  await f.send({ ...request, mode: "standard" });
+  assert.deepEqual(await f.send(request), { mode: "standard" });
+  assert.equal(f.stream(request), options);
+  f.dispose();
+});
+
+test("an unavailable subagent projection leaves ordinary session behavior intact", async () => {
+  for (const projections of [undefined, { snapshot() { throw new Error("projection unavailable"); } }]) {
+    const f = await fixture();
+    const request = { ...route, sessionId: "child" };
+    await f.set(member, "fast");
+    f.agents.set(request.sessionId, { ...child(member), model: { current: () => request } });
+    f.ctx.sessionProjections = projections;
+    assert.deepEqual(await f.send(request), { mode: "standard" });
+    assert.equal(f.stream(request), options);
+    await f.send({ ...request, mode: "ultrafast" });
+    assert.deepEqual(await f.stream(request).onPayload({}), { service_tier: "ultrafast" });
+    assert.deepEqual(await f.send(member), { mode: "fast" });
+    f.dispose();
+  }
+});
 
 test("DS Bot cache affinity preserves each conversation in either plugin load order", async () => {
   const shared = "h:session:" + "a".repeat(54);

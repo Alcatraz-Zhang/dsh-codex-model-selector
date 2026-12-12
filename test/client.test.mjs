@@ -2394,6 +2394,124 @@ section("63. DS Bot 详情面板与原生推理滑条");
   eq(ui.listenerCount() + roster.listenerCount() + overlays.listenerCount(), 0, "卸载取消所有 Bot 订阅");
 }
 
+section("64. Agent Teams 的队长定位、成员速度隔离与批量保存");
+{
+  const { plugin, document, observers } = loadBundle(BUNDLE, createDocument());
+  const { teamCaptain, teamMemberRoute, createTeamSpeeds, watchTeamPlans } = plugin.__internals;
+  const captain = (kind, node) => teamCaptain({
+    closest: selector => selector === `[data-agent-teams-${kind}]` ? node : null,
+  }, "review", "foreground");
+  const consoleCaptain = key => captain("console", {
+    querySelector: q => q === '[data-console-team-key][aria-pressed="true"]'
+      ? { getAttribute: attr => attr === "data-console-team-key" ? key : null } : null,
+  });
+  eq(captain("workspace", { getAttribute: key => key === "data-session-id" ? "parent" : null }),
+    "parent", "工作区使用自己的队长会话");
+  eq(consoleCaptain('["ws","parent","review"]'), "parent", "控制台取选中团队的队长");
+  eq(consoleCaptain('["ws","parent","other"]'), null, "团队不匹配时不能写到当前会话");
+  eq(consoleCaptain('["ws","parent","review",0]'), null, "拒绝多余字段的控制台标识");
+  eq(consoleCaptain("invalid"), null, "无效控制台标识不借用前台会话");
+  eq(captain("activity", {}), "foreground", "活动浮窗采用当前会话");
+  eq(captain("unknown", {}), null, "未知编辑器不能假定当前会话是队长");
+
+  const member = name => teamMemberRoute("parent", "review", name, "proxy/auto/codex/GpT-5");
+  const a = member("审查:甲"), b = member("乙");
+  eq(a.sessionId, "parent", "以队长会话作为成员作用域");
+  eq(a.teamId, "review", "保留团队 ID");
+  eq(a.provider, "proxy", "成员路由仅在首个斜杠处分割");
+  eq(a.model, "auto/codex/GpT-5", "完整保留成员模型的网关路径");
+  eq(a.memberName, "审查:甲", "成员名称按原文传递");
+  eq(teamMemberRoute("parent", "review", "乙", "gpt-proxy/other"), null, "供应商含 GPT 不代表成员模型是 GPT");
+  eq(teamMemberRoute(null, "review", "乙", "proxy/gpt-x"), null, "没有队长时不创建成员路由");
+
+  const calls = [];
+  let refreshes = 0;
+  const speeds = createTeamSpeeds(async (route, mode) => {
+    calls.push({ route, mode });
+    if (!mode) return route.memberName === "乙" ? "fast" : "standard";
+    if (route.memberName === "乙") throw new Error("原始错误 409");
+    return mode;
+  }, () => { refreshes++; });
+  const routes = [a, b, { ...a, sessionId: "other" }, { ...a, teamId: "other" },
+    { ...a, provider: "other" }, { ...a, model: "gpt-other" }];
+  speeds.sync(routes);
+  speeds.sync(routes.map(r => ({ ...r })));
+  await settle();
+  eq(calls.length, routes.length, "重复扫描同一批成员不重复读取");
+  eq(speeds.get(a).mode, "standard", "初始读取第一名成员的速度");
+  eq(speeds.get(b).mode, "fast", "同模型的另一名成员有独立速度");
+  const before = refreshes;
+  speeds.choose([a, b], "ultrafast");
+  ok(speeds.get(a).busy && speeds.get(b).busy && !speeds.get(routes[2]).busy, "仅锁定写入中的成员");
+  await settle();
+  speeds.sync(routes);
+  await settle();
+  eq(calls.length, routes.length + 2, "批量仅写所选成员一次，失败不自动重试");
+  eq(speeds.get(a).mode, "ultrafast", "批量部分失败不回滚成功成员");
+  eq(speeds.get(b).mode, "fast", "保存失败的成员保留原档位");
+  eq(speeds.get(b).error, "原始错误 409", "失败成员显示原始错误");
+  ok(!speeds.get(a).error && !speeds.get(a).busy && !speeds.get(b).busy && refreshes > before,
+    "批量结束后恢复可操作状态，错误仅属于失败成员");
+  ok(routes.slice(2).every(r => speeds.get(r).mode === "standard"), "其他队长、团队、供应商及模型不受影响");
+  speeds.sync([]);
+  speeds.sync([a]);
+  await settle();
+  eq(calls.length, routes.length + 3, "关闭后重新打开编辑器重新读取速度");
+  eq(speeds.get(a).mode, "standard", "重新打开后采用宿主快照");
+
+  // 模拟展开的成员卡片和批量栏。保留真实的父子关系以检查挂载与清理。
+  const editor = document.body.appendChild(document.createElement("section"));
+  const checkbox = { checked: true, matches: q => q.includes("[data-plan-member-select]"),
+    closest: q => q === "[data-staging-editor]" ? editor : null };
+  function scope(name, ref) {
+    const picker = editor.appendChild(document.createElement("div"));
+    const trigger = picker.appendChild(document.createElement("button"));
+    picker.querySelector = q => q === "button[data-plan-model-trigger]" ? trigger : null;
+    return { picker, getAttribute: k => k === "data-plan-member" ? name : null, querySelector: q => ({
+      "[data-model-directory-status]": picker,
+      "[data-plan-member-select]": checkbox,
+      "button[aria-controls] span[title]": { getAttribute: k => k === "title" ? ref : null },
+    })[q] };
+  }
+  const card = scope(a.memberName, a.provider + "/" + a.model), other = scope("乙", "proxy/other"), batch = scope();
+  document.querySelectorAll = q => q === "[data-staging-editor]" ? [editor] : [];
+  editor.closest = q => q === "[data-team-id]" ? { getAttribute: () => a.teamId } : q === "[data-agent-teams-activity]" ? editor : null;
+  editor.querySelectorAll = q => q === "[data-plan-member]" ? [card, other] : [];
+  editor.querySelector = q => q === "[data-staged-batch-models]" ? batch : null;
+  const sessions = createStore({ current: a.sessionId });
+  speeds.sync([]);
+  let visible;
+  const stop = watchTeamPlans(document, sessions, speeds, targets => { visible = targets; });
+  const memberMount = visible.find(t => !t.batch).mount;
+  const group = visible.find(t => t.batch);
+  ok(card.picker.contains(memberMount) && batch.picker.contains(group.mount), "速度控件分别挂到成员和批量模型选择器");
+  eq(group.routes.map(r => r.memberName).join(), a.memberName, "批量仅包含勾选的 GPT 成员");
+  eq(other.picker.children.length, 1, "非 GPT 选择器只保留原生按钮");
+  checkbox.checked = false;
+  document.dispatch("change", { target: checkbox });
+  ok(visible.length === 1 && visible[0].mount === memberMount && !group.mount.parentNode, "取消勾选只移除批量控件");
+  function approve() {
+    const blocked = [];
+    const target = { closest: q => q === "[data-plan-approve]" ? target : checkbox.closest(q) };
+    document.dispatch("click", { target, preventDefault() { blocked.push("default"); }, stopImmediatePropagation() { blocked.push("propagation"); } });
+    return blocked.sort().join();
+  }
+  eq(approve(), "", "读取速度期间不拦截批准");
+  await settle();
+  speeds.choose([a], "fast");
+  eq(approve(), "default,propagation", "写入期间同时阻止批准的默认行为和事件传播");
+  ok(!speeds.saving({ ...a, sessionId: "another" }), "同名团队的其他队长不受写入影响");
+  editor.querySelectorAll = () => [];
+  document.dispatch("change", { target: checkbox });
+  ok(!visible.length && approve() === "default,propagation", "写入中折叠整个成员区，仍在原计划中等待保存");
+  await settle();
+  eq(approve(), "", "写入完成后允许手动批准");
+  stop();
+  ok(!memberMount.parentNode && !speeds.get(a) && !sessions.listenerCount(), "注销时移除挂载点、成员快照和会话订阅");
+  ok(observers.every(o => !o.targets.length) && ["click", "change"].every(k => !document.documentElement.listeners.get(k)?.size),
+    "注销时断开观察器并移除批准与勾选监听");
+}
+
 console.log(`\n${failed === 0 ? "全部通过 ✅" : "有失败 ❌"} （${passed} 项通过，${failed} 项失败）`);
 if (failed > 0) {
   console.log("失败项：");

@@ -1,8 +1,8 @@
 {
   "name": "dsh-codex-model-selector",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "icon": "./icon.png",
-  "description": "独立调节 DSH 的推理强度和 GPT 速度，支持在 DS Bot 详情中切换速度。 / Adjust reasoning effort and GPT speed in DSH. Switch GPT speed in DS Bot details.",
+  "description": "独立调节 DSH 推理强度和 GPT 速度，支持 DS Bot 详情和 Agent Teams 计划审查。 / Adjust reasoning effort in DSH and GPT speed in sessions, DS Bot and Agent Teams plan review.",
   "license": "MIT",
   "author": "Alcatraz-Zhang",
   "repository": {
@@ -19,6 +19,7 @@
     "deepseek-harness",
     "codex",
     "ds-bot",
+    "agent-teams",
     "model-selector",
     "service-tier",
     "reasoning-effort",
@@ -49,6 +50,7 @@
     "preview/panel.html",
     "preview/screenshots/model-selector.png",
     "preview/screenshots/ds-bot.png",
+    "preview/screenshots/agent-teams.png",
     "preview/screenshots/v2-slider-settings.png",
     "README.md",
     "CONTRIBUTORS.md"

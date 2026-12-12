@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Codex Model Selector",
-    "description": "Drag the slider in the model menu to adjust thinking effort. For GPT models, click the bolt in the menu or beside Thinking Effort in DS Bot details (beside Model if there is no slider) to cycle through Standard, Fast and Ultrafast. Each session remembers the speed for each provider and model. Availability and pricing depend on the gateway and provider."
+    "description": "Drag the slider in the model menu to adjust thinking effort. For GPT models, click the bolt in the menu or in DS Bot details to cycle through Standard, Fast and Ultrafast. In Agent Teams plan review, use the speed dropdown for one or more members. Availability and pricing depend on the gateway and provider."
   }
 }
