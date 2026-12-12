@@ -59,12 +59,12 @@ Ultrafast 再点一次回到 Standard，清除当前组合的速度设置。DSH 
 dsh-codex-model-selector
 ```
 
-如果镜像源尚未同步，请在安装窗口切换到 npm 官方源。新版本可能受 pnpm 最短发布时间限制，可以在输入框指定 `dsh-codex-model-selector@1.1.0`。
+如果镜像源尚未同步，请在安装窗口切换到 npm 官方源。新版本可能受 pnpm 最短发布时间限制，可以在输入框指定 `dsh-codex-model-selector@1.1.1`。
 
 使用 DSH Web 时也可以安装 pnpm 后运行
 
 ```sh
-dsh plugin --profile web add dsh-codex-model-selector@1.1.0
+dsh plugin --profile web add dsh-codex-model-selector@1.1.1
 ```
 
 安装后启用插件并重启 DSH。通过插件管理器安装的版本可以在同一面板卸载。
