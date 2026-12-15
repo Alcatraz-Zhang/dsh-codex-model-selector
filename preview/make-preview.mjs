@@ -99,6 +99,7 @@ const { fns, particles } = extractFunctions([
   "valueColorFor",
   // 连续运动引擎：预览页用**同一份**函数跑，观感才与真插件逐帧一致
   "clampAbs",
+  "snapOnRelease",
   "motionStep",
   "motionSettled",
   "decayPointerSpeed",
@@ -562,6 +563,7 @@ function onMove(event) {
   }
   lastPtrPct = pct;
   lastPointerAt = now;
+  motion.snap = null;
   var count = LEVELS[current].length;
   var mode = motionMode();
   if (mode === "fast") {
@@ -604,7 +606,8 @@ function end(event) {
   activePointerId = null;
   var count = LEVELS[current].length;
   snapIndex = index;
-  motion.target = pctFromIndex(index, count);
+  snapOnRelease(motion, pctFromIndex(index, count), motionMode());
+  if (motion.snap) lastTs = nowMs();
   motion.vPtr = 0;
   render(motion.x);
   startFrames();
@@ -625,6 +628,7 @@ track.addEventListener("keydown", function (event) {
   burstOnEntry(parts, index, next, levels.length);
   index = next;
   snapIndex = next;
+  motion.snap = null;
   motion.target = pctFromIndex(next, levels.length);
   render(motion.x);
   startFrames();
@@ -639,6 +643,7 @@ function setLevels(key) {
   cancelFrame(frameHandle);
   frameHandle = null;
   motion.x = pctFromIndex(index, LEVELS[key].length);
+  motion.snap = null;
   motion.v = 0; motion.a = 0; motion.target = motion.x; motion.vPtr = 0;
   snapIndex = null;
   renderTicks();

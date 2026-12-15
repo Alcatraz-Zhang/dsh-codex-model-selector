@@ -2512,6 +2512,84 @@ section("64. Agent Teams 的队长定位、成员速度隔离与批量保存");
     "注销时断开观察器并移除批准与勾选监听");
 }
 
+section("模型按钮从 Low 预览 High 时按最宽手动档位占位");
+{
+  const c = await setup({ host: { effort: "low" }, menu: { effortLabel: "Low" } });
+  const seat = c.menu.seatEffortEl;
+  const widths = DEFAULT_MODEL.reasoning.efforts.map(level => level.name).join("\n");
+  eq(seat.getAttribute("data-ces-seat-levels"), widths, "按下前已为所有档位预留宽度");
+  eq(c.menu.effortValueEl.getAttribute("data-ces-seat-levels"), null, "不影响菜单内档位的布局");
+  await pressAndSettle(c, 200);
+  eq(displayedEffort(seat), "High", "Low 拖到 High 时显示完整预览");
+  eq(seat.textContent, "Low", "拖动不改写模型按钮原文字");
+  eq(seat.getAttribute("data-ces-seat-levels"), widths, "跨档时预留宽度不改变");
+  eq(c.host.selects.length, 0, "预览 High 不提交档位");
+  await releaseAndSettle(c);
+  eq(seat.textContent, "High", "松手后提交 High");
+  eq(seat.getAttribute("data-ces-seat-levels"), widths, "提交后菜单还在时保持占位");
+  c.react.unmount();
+  eq(seat.getAttribute("data-ces-seat-levels"), null, "卸载后清除占位");
+}
+
+section("按下直接响应，连续模式从屏幕当前位置回档");
+for (const mode of ["fast", "smooth", "quick", "full"]) {
+  const c = await setup();
+  c.internals.writeSettings({ motion: mode });
+  await settle();
+  const position = () => parseFloat(c.react.find("knob-motion").style.transform.slice(11)) / 100;
+  const pointer = track(c.react);
+  const continuous = mode === "quick" || mode === "full";
+  const start = position();
+  pointer.fire("onPointerDown", { clientX: 14 + 272 * .42, pointerId: 1 });
+  eq(displayedEffort(c.menu.effortValueEl), "Low", mode + " 按下即显示目标档位");
+  await runFrames(c, 2);
+  ok(position() < start, mode + " 前两帧已响应按下");
+  await runFrames(c, 90);
+  near(position(), continuous ? .42 : 1 / 3, mode + " 按住时目标位置", 0.001);
+  eq(c.host.selects.length, 0, mode + " 拖动期间只预览");
+  pointer.fire("onPointerUp", { pointerId: 1 });
+  await settle();
+  eq(c.host.selects[0]?.reasoningEffort, "low", mode + " 松手提交显示档位");
+  if (continuous) {
+    near(position(), .42, mode + " 提交确认不瞬移", .001);
+    await runFrames(c, 4, 16);
+    ok(position() > 1 / 3 + .005 && position() < .42, mode + " 64 毫秒后仍可见回档过渡");
+  }
+  await runFrames(c, 90);
+  near(position(), 1 / 3, mode + " 精确回到档位", .0001);
+  eq(c.host.selects.length, 1, mode + " 动画期间不会重复写入");
+  if (continuous) {
+    await pressAndSettle(c, 14 + 272 * .42);
+    track(c.react).fire("onPointerUp", { pointerId: 1 });
+    await runFrames(c, 2);
+    const interrupted = position();
+    track(c.react).fire("onPointerDown", { clientX: 280, pointerId: 1 });
+    near(position(), interrupted, mode + " 再次按下不跳到旧档位", .001);
+    await runFrames(c, 2);
+    ok(position() > interrupted, mode + " 新输入立即打断回档并反向移动");
+    await releaseAndSettle(c);
+    near(position(), 1, mode + " 中断回档后到达新目标", .0001);
+    eq(c.host.selects.length, 2, mode + " 同档松手去重，换档只追加一次");
+  }
+  c.react.unmount();
+}
+
+section("升级后更新并去重本插件的样式");
+{
+  const doc = createDocument();
+  const styles = ["dsh-codex-model-selector", "dsh-codex-model-selector", "another-plugin"].map(id => {
+    const node = doc.createElement("style");
+    node.setAttribute("data-plugin-css", id);
+    node.textContent = ".stale{display:block}";
+    doc.head.appendChild(node);
+    return node;
+  });
+  const { installStyles, CSS } = loadBundle(BUNDLE, doc).plugin.__internals;
+  eq(installStyles(), styles[0], "原地刷新旧样式，保持级联顺序");
+  eq(styles[0].textContent, CSS, "加载升级后的样式");
+  ok(!doc.head.contains(styles[1]) && doc.head.contains(styles[2]), "只移除本插件重复样式");
+}
+
 console.log(`\n${failed === 0 ? "全部通过 ✅" : "有失败 ❌"} （${passed} 项通过，${failed} 项失败）`);
 if (failed > 0) {
   console.log("失败项：");

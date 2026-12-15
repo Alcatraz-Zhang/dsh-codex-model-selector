@@ -1,6 +1,6 @@
 {
   "name": "dsh-codex-model-selector",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "icon": "./icon.png",
   "description": "独立调节 DSH 推理强度和 GPT 速度，支持 DS Bot 详情和 Agent Teams 计划审查。 / Adjust reasoning effort in DSH and GPT speed in sessions, DS Bot and Agent Teams plan review.",
   "license": "MIT",

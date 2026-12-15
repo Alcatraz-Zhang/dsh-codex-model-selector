@@ -58,6 +58,8 @@ Ultrafast 再点一次回到 Standard，清除当前组合的速度设置。DSH 
 
 ## 安装
 
+`1.2.1` 合入滑条上游的三项修复。升级时更新并去除重复样式，拖动时为模型按钮的档位文字预留宽度，连续模式松手后旋钮平滑归位。详见上游 [2.0.5](https://github.com/Microqian2th/dsh-codex-effort-slider/releases/tag/v2.0.5) 和 [2.0.6](https://github.com/Microqian2th/dsh-codex-effort-slider/releases/tag/v2.0.6)。
+
 `1.2.0` 新增 Agent Teams 计划审查的速度下拉框，保留 DS Bot「思考强度」旁的闪电。只需更新本插件。
 
 已通过 npm 安装的用户，在「已安装插件 → Codex 模型选择器 → 版本」点击「重新检查」，选择新版本并点击「更新」，按提示重启 DSH。从 Git 分支切换到 npm 时，先卸载分支版选择器，再用下方包名安装。
@@ -72,12 +74,12 @@ Ultrafast 再点一次回到 Standard，清除当前组合的速度设置。DSH 
 dsh-codex-model-selector
 ```
 
-如果镜像源尚未同步，请在安装窗口切换到 npm 官方源。新版本可能受 pnpm 最短发布时间限制，可以在输入框指定 `dsh-codex-model-selector@1.2.0`。
+如果镜像源尚未同步，请在安装窗口切换到 npm 官方源。新版本可能受 pnpm 最短发布时间限制，可以在输入框指定 `dsh-codex-model-selector@1.2.1`。
 
 使用 DSH Web 时也可以安装 pnpm 后运行
 
 ```sh
-dsh plugin --profile web add dsh-codex-model-selector@1.2.0
+dsh plugin --profile web add dsh-codex-model-selector@1.2.1
 ```
 
 安装后启用插件并重启 DSH。通过插件管理器安装的版本可以在同一面板卸载。

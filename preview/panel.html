@@ -60,11 +60,11 @@ h1{margin:0;font-size:clamp(23px,5vw,32px);letter-spacing:-.04em;line-height:1.2
 .ces-inline{--ces-accent:var(--dsw-alias-state-business-primary,var(--dsw-static-blue-450,#4d93f8));box-sizing:border-box;flex-basis:100%;width:100%;min-width:0}
 .ces-track{position:relative;box-sizing:border-box;height:28px;margin-top:2px;border-radius:999px;background:var(--dsw-alias-border-l1,rgba(15,17,21,.08));cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none}
 .ces-track:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--ces-accent));outline-offset:2px}
-.ces-visuals{position:absolute;inset:0;clip-path:inset(0 calc(100% - var(--ces-fill-edge)) 0 0);pointer-events:none}
+.ces-visuals{position:absolute;inset:0;height:100%;clip-path:inset(0 calc(100% - var(--ces-fill-edge)) 0 0);pointer-events:none}
 .ces-fill{position:absolute;inset:0;border-radius:14px 0 0 14px;background-size:var(--ces-fill-edge) 100%;background-repeat:no-repeat}
 .ces-tick{position:absolute;top:50%;width:3px;height:3px;margin:-1.5px 0 0 -1.5px;border-radius:50%;background:rgba(128,128,128,.30);background:color-mix(in srgb,var(--dsw-alias-label-primary,#0f1115) 26%,transparent);pointer-events:none}
 .ces-tick[data-on='1']{background:rgba(255,255,255,.5)}
-.ces-knob-motion{position:absolute;inset:0 14px;pointer-events:none}
+.ces-knob-motion{position:absolute;height:100%;inset:0 14px;pointer-events:none}
 .ces-knob{position:absolute;top:50%;left:0;width:28px;height:28px;margin:-14px 0 0 -14px;border-radius:50%;background:#fff;box-shadow:0 1px 5px rgba(0,0,0,.34),0 0 0 .5px rgba(0,0,0,.06);pointer-events:none}
 .ces-error{margin-top:6px;font-size:11px;line-height:16px;color:var(--dsw-alias-state-error-primary,#e5484d)}
 .ces-inline[data-energy='1'] .ces-track{box-shadow:0 0 calc(var(--ces-energy,0) * 16px) rgba(var(--ces-glow,168,85,247),.5)}
@@ -82,9 +82,10 @@ h1{margin:0;font-size:clamp(23px,5vw,32px);letter-spacing:-.04em;line-height:1.2
 .ces-inline[data-twinkle='1'] .ces-glint>.ces-star__dot{animation:ces-glint var(--ces-glint-period,2.5s) ease-in-out var(--ces-glint-delay,0s) infinite}@keyframes ces-glint{0%,68%,100%{scale:1;filter:brightness(.9)}84%{scale:1.45;filter:brightness(1.35) drop-shadow(0 0 2px #fff)}}
 .ces-inline[data-energy='0'] .ces-far-star,.ces-inline[data-energy='0'] .ces-glint>.ces-star__dot{animation-play-state:paused}.ces-inline[data-energy='0'] .ces-effects{visibility:hidden}
 .ces-inline[data-twinkle='1'] .ces-glint>.ces-star__dot::after{content:'';position:absolute;left:50%;top:50%;width:7px;height:7px;transform:translate(-50%,-50%);background:#fff8ff;clip-path:polygon(50% 0,57% 42%,100% 50%,57% 58%,50% 100%,43% 58%,0 50%,43% 42%);animation:ces-glint-rays var(--ces-glint-period) ease-in-out var(--ces-glint-delay) infinite}@keyframes ces-glint-rays{0%,68%,100%{opacity:0}84%{opacity:.7}}.ces-inline[data-energy='0'] .ces-glint>.ces-star__dot::after{animation-play-state:paused}
-.ces-set__effects{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;gap:8px 4px;margin:0;padding:6px 0;border:0}.ces-set__effects legend{padding:0}
 @keyframes ces-star-sweep{0%{transform:translate3d(0,0,0);opacity:0}6%{opacity:1}94%{opacity:1}100%{transform:translate3d(-100%,0,0);opacity:0}}
 .ces-energy__sweep{position:absolute;inset:0;background:linear-gradient(100deg,transparent 18%,rgba(255,255,255,.30) 50%,transparent 82%);transform:translateX(100%);animation:ces-sweep 2.4s linear infinite}
+button > [data-ces-seat-levels]{flex-shrink:0;max-width:10em;text-align:right}
+[data-ces-seat-levels]::before{content:attr(data-ces-seat-levels);content:attr(data-ces-seat-levels) / '';display:block;height:0;overflow:hidden;white-space:pre;visibility:hidden;pointer-events:none}
 [data-ces-preview]{position:relative;-webkit-text-fill-color:transparent}
 [data-ces-preview]::after{content:attr(data-ces-preview);content:attr(data-ces-preview) / '';position:absolute;inset-block-start:0;inset-inline-end:0;white-space:nowrap;pointer-events:none;-webkit-text-fill-color:currentColor}
 @keyframes ces-sweep{0%{transform:translateX(100%)}100%{transform:translateX(-100%)}}
@@ -522,7 +523,24 @@ function clampAbs(value, limit) {
       return value < -limit ? -limit : value;
     }
 
+function snapOnRelease(m, target, mode) {
+      m.target = target;
+      if (mode !== "quick" && mode !== "full") return;
+      m.v = m.a = 0;
+      m.snap = m.x === target ? null : {
+        from: m.x, elapsed: 0, duration: mode === "quick" ? 0.14 : 0.21,
+      };
+    }
+
 function motionStep(m, dt, p) {
+      if (m.snap) {
+        var snap = m.snap;
+        snap.elapsed += dt;
+        var remaining = Math.max(0, 1 - snap.elapsed / snap.duration);
+        m.x = m.target + (snap.from - m.target) * remaining * remaining;
+        if (remaining === 0) m.snap = null;
+        return m;
+      }
       if (p.followRate) {
         m.x += (m.target - m.x) * (1 - Math.exp(-p.followRate * dt));
         m.v = m.a = 0;
@@ -566,7 +584,7 @@ function motionStep(m, dt, p) {
     }
 
 function motionSettled(m, p) {
-      return Math.abs(m.target - m.x) < p.epsX && Math.abs(m.v) < p.epsV;
+      return !m.snap && Math.abs(m.target - m.x) < p.epsX && Math.abs(m.v) < p.epsV;
     }
 
 function decayPointerSpeed(vPtr, sinceS, staleS, tau) {
@@ -1223,6 +1241,7 @@ function onMove(event) {
   }
   lastPtrPct = pct;
   lastPointerAt = now;
+  motion.snap = null;
   var count = LEVELS[current].length;
   var mode = motionMode();
   if (mode === "fast") {
@@ -1265,7 +1284,8 @@ function end(event) {
   activePointerId = null;
   var count = LEVELS[current].length;
   snapIndex = index;
-  motion.target = pctFromIndex(index, count);
+  snapOnRelease(motion, pctFromIndex(index, count), motionMode());
+  if (motion.snap) lastTs = nowMs();
   motion.vPtr = 0;
   render(motion.x);
   startFrames();
@@ -1286,6 +1306,7 @@ track.addEventListener("keydown", function (event) {
   burstOnEntry(parts, index, next, levels.length);
   index = next;
   snapIndex = next;
+  motion.snap = null;
   motion.target = pctFromIndex(next, levels.length);
   render(motion.x);
   startFrames();
@@ -1300,6 +1321,7 @@ function setLevels(key) {
   cancelFrame(frameHandle);
   frameHandle = null;
   motion.x = pctFromIndex(index, LEVELS[key].length);
+  motion.snap = null;
   motion.v = 0; motion.a = 0; motion.target = motion.x; motion.vPtr = 0;
   snapIndex = null;
   renderTicks();
