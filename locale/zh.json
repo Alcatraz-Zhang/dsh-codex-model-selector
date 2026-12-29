@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Codex 模型选择器",
-    "description": "在普通会话的模型菜单中拖动滑条调节推理强度。使用 GPT 模型时，点击模型菜单或 DS Bot 详情中的闪电切换 Standard、Fast 和 Ultrafast。在 Agent Teams 计划审查中，可用下拉框单独或批量设置成员速度。可用性和费用由网关及上游服务决定。"
+    "description": "在经典 Agent 和 DS Bot 中用同一套滑条调节推理强度。GPT 模型可用闪电切换速度，拖到 Ultra 进行复杂推理，在 Responses 路由上点 ∞ 开关 Persistent。支持在 Agent Teams 计划审查中设置成员速度。可用性和费用由网关及上游服务决定。"
   }
 }

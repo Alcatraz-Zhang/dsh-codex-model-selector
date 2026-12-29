@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Codex Model Selector",
-    "description": "Drag the slider in the model menu to adjust thinking effort. For GPT models, click the bolt in the menu or in DS Bot details to cycle through Standard, Fast and Ultrafast. In Agent Teams plan review, use the speed dropdown for one or more members. Availability and pricing depend on the gateway and provider."
+    "description": "Use the same reasoning slider in classic Agent and DS Bot. For GPT models, click the bolt to change speed, slide to Ultra for complex work, or toggle ∞ for Persistent reasoning on Responses routes. Set member speeds in Agent Teams plan review. Availability and pricing depend on the gateway and provider."
   }
 }

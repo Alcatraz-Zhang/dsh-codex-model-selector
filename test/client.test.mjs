@@ -1874,6 +1874,36 @@ section("同一会话切换不同档位数的模型，使用目录原名和原�
   c.react.unmount();
 }
 
+section("DSH 0.4 的供应商默认值与官方账户刻度");
+{
+  const model = { ...DEFAULT_MODEL, reasoning: { efforts: [
+    { id: "low", name: "Low" }, { id: "high", name: "High" },
+  ] } };
+  const c = await setup({ host: { model }, menu: { effortLabel: "Default" } });
+  eq(track(c.react).getAttribute("aria-valuetext"), "Default", "没有预设档位时和 DSH 一样显示 Default");
+  eq(c.react.findAll("tick").length, 3, "保留 DSH 的 Default 入口和原始手动档位");
+  track(c.react).fire("onKeyDown", { key: "End" });
+  await settle();
+  await runFrames(c);
+  eq(c.host.selects.at(-1).reasoningEffort, "high", "从 Default 选到真实档位");
+  track(c.react).fire("onKeyDown", { key: "Home" });
+  await settle();
+  await runFrames(c);
+  ok(!("reasoningEffort" in c.host.selects.at(-1)), "恢复 Default 时不提交虚构的 effort ID");
+  eq(displayedEffort(c.menu.seatEffortEl), "Default", "收起态也能回到 Default");
+  const official = snapshotFor(DEFAULT_MODEL);
+  official.groups[0].id = official.current.provider = "deepseek-account";
+  c.host.store.set(official);
+  await settle();
+  eq(c.react.findAll("tick").length, 3, "官方账户隐藏原生菜单也隐藏的 Off");
+  const withOff = snapshotFor({ ...DEFAULT_MODEL, reasoning: { ...DEFAULT_MODEL.reasoning, defaultEffort: "off" } });
+  withOff.groups[0].id = withOff.current.provider = "deepseek-official";
+  c.host.store.set(withOff);
+  await settle();
+  eq(c.react.findAll("tick").length, 4, "默认使用 Off 的账户保留 Off");
+  c.react.unmount();
+}
+
 section("Auto 由官方菜单选择，滑条只控制装饰");
 {
   const auto = { id: "adaptive-mode", name: "Auto" };
@@ -2288,7 +2318,7 @@ section("62. 官方模型菜单速度插槽");
   react.unmount();
 }
 
-section("63. DS Bot 详情面板与原生推理滑条");
+section("63. DS Bot 旧接口回退到原生推理滑条");
 {
   const document = createDocument();
   document.baseURI = "https://dsh.local/";
@@ -2365,7 +2395,8 @@ section("63. DS Bot 详情面板与原生推理滑条");
   const css = plugin.__internals.CSS;
   ok(/\.cms-bot-speed \.cms-speed\{[^}]*color:var\(--bt-accent,/.test(css), "Bot 加速档跟随原生主题色");
   ok(/\.cms-bot-speed \.cms-speed\[data-speed=standard\]\{color:var\(--bt-ink-2,/.test(css), "Bot 标准档固定使用对比度更高的主题灰色");
-  ok(!/\.bt-effort-(?!label\b)/.test(css), "仅调整带闪电的标签布局，不覆盖 DS Bot 的滑条、数值和重置按钮");
+  ok(css.includes(".bt-effort-bar:has(>.cms-bot-slider:not(:empty))>.bt-effort-track{display:none}"),
+    "仅在共用滑条实际挂载后隐藏 Bot 原生轨道");
   eq(row.style["--cms-effort-color"], undefined, "不把标准会话的滑条配色注入 Bot 面板");
   eq(slider.style["--bt-effort-p"], "0.5", "切换速度保留原生滑条位置");
   ok(observers.every(o => !o.targets.includes(slider)), "插件不接管原生推理滑条");
@@ -2588,6 +2619,134 @@ section("升级后更新并去重本插件的样式");
   eq(installStyles(), styles[0], "原地刷新旧样式，保持级联顺序");
   eq(styles[0].textContent, CSS, "加载升级后的样式");
   ok(!doc.head.contains(styles[1]) && doc.head.contains(styles[2]), "只移除本插件重复样式");
+}
+
+section("Ultra 与 Persistent 共用 Agent 和 Bot 的推理滑条");
+{
+  const model = { ...DEFAULT_MODEL, id: "auto/gPt-6.3-astra" };
+  const c = await setup();
+  c.document.baseURI = "https://dsh.local/base/";
+  const calls = [];
+  const states = new Map();
+  let fail = false;
+  c.bundle.window.__DSH_TRANSPORT__ = { async fetch(url, init) {
+    if (!url.endsWith("/reasoning")) throw new Error(url);
+    const body = JSON.parse(init.body);
+    calls.push(body);
+    if (fail) return new Response("原始错误 409", { status: 409 });
+    const key = body.model;
+    if (typeof body.ultra === "boolean") states.set(key, { ultra: body.ultra, persistent: body.persistent });
+    return Response.json({ ultraEffort: "max", canPersist: key !== "gpt-chat",
+      ultra: false, persistent: false, ...states.get(key) });
+  } };
+  const setModel = async (m, effort) => {
+    c.host.store.set(snapshotFor(m, effort));
+    await settle(24);
+  };
+  const press = async (key) => {
+    track(c.react).fire("onKeyDown", { key });
+    await settle(24);
+    await runFrames(c);
+  };
+  const toggle = async () => {
+    c.react.find("persistent").fire("onClick", {});
+    await settle(24);
+  };
+  const displayed = () => displayedEffort(c.menu.effortValueEl);
+  await setModel(model, "high");
+  c.menu.seat.setAttribute("aria-label", "选择模型，当前 High Test，推理等级 High");
+  c.menu.seat.setAttribute("title", "High Test · High");
+  eq(calls.length, 1, "进入 GPT 会话时读取一次模式");
+  eq(calls[0].model, model.id, "模式读取保留完整路由");
+  eq(c.react.findAll("tick").length, model.reasoning.efforts.length + 1, "Ultra 接在原有档位末尾");
+  ok(!!c.react.find("persistent"), "Responses 推理模型显示 ∞");
+  await press("End");
+  eq(displayed(), "Ultra", "End 选中 Ultra");
+  eq(c.host.selects.length, 0, "虚拟档不提交给 DSH 原生模型目录");
+  eq(calls.at(-1).ultra, true, "Ultra 作为独立偏好保存");
+  eq(displayedEffort(c.menu.seatEffortEl), "Ultra", "输入框收起时也有 Ultra 标签");
+  eq(c.menu.seat.getAttribute("aria-label"), "选择模型，当前 High Test，推理等级 Ultra", "读屏名称只替换档位，不改同名模型");
+  const checked = { textContent: "High", closest: q => q.includes("menuitemradio") ? checked : c.menu.menu };
+  c.document.documentElement.dispatch("click", { target: { closest: () => null } });
+  eq(displayed(), "Ultra", "点击其他菜单不会清除 Ultra");
+  c.document.documentElement.dispatch("click", { target: checked });
+  await settle(24);
+  eq(displayed(), "High", "在原生菜单重选已勾选档位时退出 Ultra");
+  eq(c.menu.seat.getAttribute("title"), "High Test · High", "退出 Ultra 后恢复原始悬停文案");
+  await press("End");
+  await toggle();
+  eq(displayed(), "Persistent", "∞ 覆盖 Ultra");
+  eq(c.menu.seat.getAttribute("title"), "High Test · Persistent", "悬停时也显示 Persistent");
+  eq(track(c.react).getAttribute("aria-disabled"), "true", "Persistent 禁用滑条");
+  eq(track(c.react).getAttribute("aria-valuetext"), "Persistent", "滑条播报持续模式");
+  const before = calls.length;
+  await press("Home");
+  track(c.react).fire("onPointerDown", { button: 0, clientX: 10 });
+  track(c.react).fire("onPointerUp", { button: 0, clientX: 10 });
+  await settle();
+  eq(calls.length, before, "锁定期间键盘与指针不写档位");
+  eq(c.host.selects.length, 0, "锁定期间保留 DSH 原始档位");
+  c.menu.seat.setAttribute("title", "GPT Chat · High");
+  await setModel({ ...model, id: "gpt-chat" });
+  eq(c.menu.seat.getAttribute("title"), "GPT Chat · High", "切换模型时不覆盖宿主自己的新提示");
+  eq(c.react.find("persistent"), null, "非 Responses 路由仍有 Ultra，隐藏 ∞");
+  eq(displayed(), "High", "不同模型的偏好互不干扰");
+  await setModel(model, "high");
+  eq(displayed(), "Persistent", "切换模型后恢复 Persistent");
+  c.react.find("persistent").fire("onKeyDown", { key: "Enter" });
+  await settle(24);
+  eq(displayed(), "Ultra", "键盘关闭持续模式恢复先前 Ultra");
+  await press("ArrowLeft");
+  eq(displayed(), "Max", "可以在 Ultra 与原最高档之间切换");
+  eq(c.host.selects[0]?.reasoningEffort, "max", "写回的只有模型目录里的原始 ID");
+  eq(calls.at(-1).ultra, false, "回到原生档位关闭 Ultra");
+  await press("End");
+  await press("ArrowLeft");
+  eq(c.host.selects.length, 1, "从 Ultra 回到底层同一档时不重复更新模型");
+  eq(displayed(), "Max", "去重不影响关闭 Ultra");
+  await toggle();
+  await toggle();
+  eq(displayed(), "Max", "普通档位也能从 Persistent 原样复原");
+  const prior = calls.length;
+  fail = true;
+  await toggle();
+  eq(calls.length, prior + 1, "保存失败只请求一次");
+  eq(displayed(), "Max", "持续模式保存失败还原正确标签");
+  eq(c.react.find("error")?.textContent, "原始错误 409", "模式保存失败显示原始消息");
+  fail = false;
+  await setModel(DEFAULT_MODEL);
+  eq(c.react.find("persistent"), null, "非 GPT 不保留持续模式按钮");
+  eq(c.react.findAll("tick").length, DEFAULT_MODEL.reasoning.efforts.length, "非 GPT 原档位数量不变");
+  eq(calls.length, prior + 1, "非 GPT 不读取模式");
+  c.react.unmount();
+}
+
+section("DS Bot 详情使用自己所属的模型目录和写回接口");
+{
+  const { plugin } = loadBundle(BUNDLE, createDocument());
+  const bot = { id: "chief", sessionId: "part-A", model: "proxy/auto/gpt-test", effort: "low" };
+  const roster = createStore({ byId: { chief: bot } });
+  const updates = [];
+  const face = { hooks: { roster }, actions: { updateBot: (id, patch) => updates.push([id, patch]) } };
+  const route = plugin.__internals.botSelection(bot);
+  const source = plugin.__internals.botDirectory(face, "chief", route, DEFAULT_MODEL.reasoning);
+  const state = source.getSnapshot();
+  eq(state.current.provider, "proxy", "Bot 保留供应商 ID");
+  eq(state.current.model, "auto/gpt-test", "Bot 保留模型中的二级路由");
+  eq(plugin.__internals.effectiveEffortId(state), "low", "读取 Bot 的显式档位");
+  eq(plugin.__internals.levelsOf(state).map(e => e.id).join(), "off,low,high,max", "共用组件获取 Bot 提供的原始刻度");
+  await source.directory().select({ reasoningEffort: "max" });
+  eq(JSON.stringify(updates), '[["chief",{"effort":"max"}]]', "只调用 Bot 原生的 effort 写回");
+  roster.set({ byId: { chief: { ...bot, effort: undefined } } });
+  eq(plugin.__internals.effectiveEffortId(source.getSnapshot()), "high", "原生重置回到默认等级");
+  const noDefault = plugin.__internals.botDirectory(face, "chief", route, { efforts: DEFAULT_MODEL.reasoning.efforts });
+  await noDefault.directory().select({ reasoningEffort: "cms:default" });
+  eq(updates[1][1].effort, null, "无默认值的 Bot 支持恢复自动选择");
+  for (const state of [{ readOnly: true, byId: { chief: bot } }, { byId: { chief: { ...bot, sessionId: "part-B" } } }]) {
+    roster.set(state);
+    await source.directory().select({ reasoningEffort: "max" }).catch(() => {});
+  }
+  eq(updates.length, 2, "只读、分段切换后不把晚到的拖动结果写给别的会话");
 }
 
 console.log(`\n${failed === 0 ? "全部通过 ✅" : "有失败 ❌"} （${passed} 项通过，${failed} 项失败）`);

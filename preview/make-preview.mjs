@@ -144,6 +144,7 @@ const constantNames = [
   "settingsCache",
   "settingsUiState",
   "SPEEDS",
+  "INFINITY_PATH",
   "traceBuf",
   "MOTION",
   "MOTION_REDUCED",
@@ -240,6 +241,20 @@ h1{margin:0;font-size:clamp(23px,5vw,32px);letter-spacing:-.04em;line-height:1.2
 ${css}
 .controls{justify-content:center}
 #wire{display:block;text-align:center;font:13px/1.6 ui-monospace,monospace;margin-top:16px;color:var(--dsw-alias-label-secondary)}
+.mode-select{display:flex;gap:2px;background:var(--dsw-alias-bg-layer-2);border-radius:12px;padding:3px;width:max-content;margin:0 auto 18px}
+.mode-select button{color:var(--dsw-alias-label-secondary);border:none;cursor:pointer;background:none;padding:6px 18px;font:inherit;font-size:13px;border-radius:9px}
+.mode-select [aria-pressed=true]{color:inherit;background:var(--dsw-alias-bg-layer-1);box-shadow:0 1px 4px var(--dsw-alias-border-l1)}
+.preview-card[data-panel=bot]{width:min(305px,100%)}
+.preview-card[data-panel=bot] .mock-composer,.preview-card[data-panel=bot] #effortRow::after{display:none}
+.preview-card[data-panel=bot] .mock-menu{border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-1);box-shadow:none}
+.mock-menu #mock-reset{width:18px;height:18px;padding:0;border:0;background:var(--dsw-alias-border-l1);border-radius:7px;cursor:pointer;color:inherit}
+.mock-menu .cms-persistent{border:none;background-color:transparent;padding:0}
+.mock-menu .cms-persistent[aria-pressed=true]{background-color:var(--cms-effort-color)}
+.mock-menu .cms-persistent:hover{box-shadow:0 0 0 2px var(--dsw-alias-border-l2)}
+#effortRow:has([data-persistent=on])::after{visibility:hidden}
+#wire{min-height:1.6em;overflow-wrap:anywhere}
+#request{display:block;margin:4px 0 0;text-align:center;font-size:13px;color:var(--dsw-alias-label-secondary)}
+.controls select{min-width:0}
 .embedded-settings{margin-top:18px}
 .embedded-settings .ces-set{position:static;width:100%;min-width:0;max-width:none;max-height:none;padding:18px;box-shadow:none;border-radius:18px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);overflow:visible}
 .embedded-settings .ces-set__title{font-size:19px;font-weight:650}
@@ -257,7 +272,11 @@ ${css}
     <button id="theme" type="button" aria-pressed="false">浅色主题</button>
   </header>
   <section class="frame" aria-label="模型菜单预览">
-    <p class="note">点击闪电切换速度，拖动滑条调整推理强度。此页面仅模拟请求参数，不会调用模型。</p>
+    <p class="note">拖到最右侧试用 Ultra，点击 ∞ 开启持续推理，再点一次恢复原档。闪电独立调速。此页面离线模拟，不会调用模型。</p>
+    <div class="mode-select" role="group" aria-label="界面">
+      <button id="agent" type="button" aria-pressed="true">Agent</button>
+      <button id="bot" type="button" aria-pressed="false">DS Bot</button>
+    </div>
     <div class="preview-card">
       <div class="mock-menu" role="menu">
         <button class="mock-cell" role="menuitem" type="button" id="modelRow">
@@ -267,6 +286,7 @@ ${css}
         <div class="mock-cell" id="effortRow">
           <span class="mock-cellLabel" id="effortLabel">推理等级</span>
           <span class="mock-cellValue" id="effortValue">High</span>
+          <button type="button" id="mock-reset" title="恢复默认推理等级" aria-label="恢复默认推理等级" hidden>↶</button>
         </div>
         <button class="cms-speed" role="menuitem" type="button" id="speed">
           <svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"></svg>
@@ -280,19 +300,20 @@ ${css}
       </div>
     </div>
     <output id="wire"></output>
+    <span id="request"></span>
     <div class="controls">
       <label for="model">模型</label>
       <select id="model">
-        <option value="auto/gpt-5.4">auto/gpt-5.4</option>
-        <option value="codex/GPT-5.5">codex/GPT-5.5</option>
+        <option value="auto/gpt-6.3-astra">auto/gpt-6.3-astra · Responses</option>
+        <option value="codex/GPT-5.5">codex/GPT-5.5 · Chat Completions</option>
         <option value="deepseek-v4-flash">deepseek-v4-flash</option>
       </select>
       <label for="levels">档位示例</label>
       <select id="levels">
-        <option value="demo">四档 · Low / Medium / High / Ultra</option>
+        <option value="demo">GPT · Low 至 Max + Ultra</option>
         <option value="1">单档 · High</option>
         <option value="2">两档 · High / Max</option>
-        <option value="3">三档 · Medium / High / Ultra</option>
+        <option value="3">三档 · Medium / High / Max</option>
         <option value="4">四档 · Off / Low / High / Max</option>
         <option value="5">五档 · Minimal 至 XHigh</option>
         <option value="6">六档 · Off 至 Max</option>
@@ -314,10 +335,10 @@ ${constantNames.map((n) => `var ${n} = ${JSON.stringify(constants[n])};`).join("
    （少了它预览页会 ReferenceError 整个脚本挂掉 —— 生成期有守卫盯着这件事）。 */
 var PARTICLES = ${JSON.stringify(particles)};
 var LEVELS = {
-  "demo": [{id:"low",name:"Low"},{id:"medium",name:"Medium"},{id:"high",name:"High"},{id:"ultra",name:"Ultra"}],
+  "demo": [{id:"low",name:"Low"},{id:"medium",name:"Medium"},{id:"high",name:"High"},{id:"xhigh",name:"Xhigh"},{id:"max",name:"Max"},{id:"ultra",name:"Ultra"}],
   "1": [{id:"high",name:"High"}],
   "2": [{id:"high",name:"High"},{id:"max",name:"Max"}],
-  "3": [{id:"medium",name:"Medium"},{id:"high",name:"High"},{id:"ultra",name:"Ultra"}],
+  "3": [{id:"medium",name:"Medium"},{id:"high",name:"High"},{id:"max",name:"Max"}],
   "4": [{id:"off",name:"Off"},{id:"low",name:"Low"},{id:"high",name:"High"},{id:"max",name:"Max"}],
   "5": [{id:"minimal",name:"Minimal"},{id:"low",name:"Low"},{id:"medium",name:"Medium"},{id:"high",name:"High"},{id:"xhigh",name:"XHigh"}],
   "6": [{id:"off",name:"Off"},{id:"minimal",name:"Minimal"},{id:"low",name:"Low"},{id:"medium",name:"Medium"},{id:"xhigh",name:"XHigh"},{id:"max",name:"Max"}]
@@ -326,11 +347,22 @@ var picker = document.getElementById("model");
 var speed = document.getElementById("speed");
 var card = speed.parentNode;
 var speeds = new Map();
+var preferences = new Map();
+var surface = "agent";
+var persistent = false;
+var reset = document.getElementById("mock-reset");
+function keyOfSelection() { return surface + "/" + picker.value; }
+function showName(model) {
+  return model === "auto/gpt-6.3-astra" ? "GPT-6.3 Astra" : model.split("/").pop();
+}
+function canPersist() {
+  return picker.value === "auto/gpt-6.3-astra" && current === "demo";
+}
 function renderSpeed() {
   var model = picker.value;
-  var mode = speeds.get(model) || "standard";
-  document.getElementById("modelName").textContent = model;
-  document.getElementById("triggerName").textContent = model;
+  var mode = speeds.get(keyOfSelection()) || "standard";
+  document.getElementById("modelName").textContent = showName(model);
+  document.getElementById("triggerName").textContent = showName(model);
   var wire = document.getElementById("wire");
   if (!/gpt/i.test(model)) {
     speed.remove();
@@ -351,13 +383,13 @@ function renderSpeed() {
   wire.textContent = speedLabel(mode) + " · " + (mode === "standard" ? "不添加 service_tier" : "service_tier = " + mode);
 }
 speed.addEventListener("click", function () {
-  speeds.set(picker.value, nextSpeed(speed.dataset.speed));
+  speeds.set(keyOfSelection(), nextSpeed(speed.dataset.speed));
   renderSpeed();
 });
-picker.addEventListener("change", renderSpeed);
+picker.addEventListener("change", switchExample);
 document.getElementById("modelRow").addEventListener("click", function () {
   picker.selectedIndex = (picker.selectedIndex + 1) % picker.options.length;
-  renderSpeed();
+  switchExample();
 });
 renderSpeed();
 var current = "demo";
@@ -402,6 +434,23 @@ track.appendChild(visuals);
 track.appendChild(ticks);
 track.appendChild(knobMotion);
 host.appendChild(track);
+var infinity = document.createElement("button");
+infinity.type = "button";
+infinity.className = "cms-persistent";
+infinity.setAttribute("aria-label", "Persistent");
+infinity.title = "Persistent · 最长 24 小时";
+infinity.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><path d="' + INFINITY_PATH + '"/></svg>';
+infinity.addEventListener("click", function () {
+  if (activePointerId !== null || !canPersist()) return;
+  persistent = !persistent;
+  setLevels(current);
+});
+reset.addEventListener("click", function () {
+  persistent = false;
+  var at = LEVELS[current].findIndex(function (level) { return level.id === "high"; });
+  index = at < 0 ? 0 : at;
+  setLevels(current);
+});
 var valueSpan = document.getElementById("effortValue");
 var seatEffortSpan = document.getElementById("seatEffort");
 
@@ -457,6 +506,7 @@ function renderTicks() {
   levels.forEach(function (level, i) {
     var tick = document.createElement("span");
     tick.className = "ces-tick";
+    tick.dataset.cesPart = "tick";
     tick.style.left = knobOffsetOf(pctFromIndex(i, levels.length));
     tick.dataset.on = i <= index ? "1" : "0";
     ticks.appendChild(tick);
@@ -467,12 +517,13 @@ var paintedIndex = -1;
 function render(pct, time) {
   var levels = LEVELS[current];
   var shownPct = typeof pct === "number" ? pct : pctFromIndex(index, levels.length);
+  var shown = persistent ? { name: "Persistent" } : levels[index];
+  if (persistent) shownPct = 1;
   var strength = energyFor(shownPct);
-  var shown = levels[index];
   paintPosition(parts, shownPct, levels.length, palette, time);
-  var colorPct = palette ? pctFromIndex(index, levels.length) : shownPct;
+  var colorPct = palette && !persistent ? pctFromIndex(index, levels.length) : shownPct;
   var colors = levelColorsFor(colorPct, shown, palette);
-  card.style.setProperty("--cms-effort-color", valueColorFor(shownPct, null, palette));
+  card.style.setProperty("--cms-effort-color", palette || !colors.text ? valueColorFor(shownPct, null, palette) : colors.text);
   host.style.setProperty("--ces-glow", colors.glow);
   row.style.boxShadow = strength > 0 ? "inset 0 0 0 1px rgba(" + colors.glow + "," + (0.16 + 0.34 * strength).toFixed(2) + ")" : "";
   setEffortText(valueSpan, shown.name, activePointerId !== null);
@@ -482,7 +533,13 @@ function render(pct, time) {
   document.getElementById("seat").style.boxShadow = strength > 0 && readSettings().composerBar
     ? seatRingShadow(strength, colors.text || "rgb(168,85,247)") : "";
   track.setAttribute("aria-valuemax", String(levels.length - 1));
-  track.setAttribute("aria-valuenow", String(index));
+  track.setAttribute("aria-valuenow", String(persistent ? levels.length - 1 : index));
+  if (activePointerId === null) preferences.set(keyOfSelection(), { current, index, persistent });
+  var request = persistent ? 'deadline = 24h · clock · 省略 effort' :
+    shown.id === "ultra" ? (surface === "agent" ? "effort = max · 子智能体并行协作" : "effort = max · Bot 团队协作") :
+    "effort = " + shown.id;
+  var description = document.getElementById("request");
+  if (description.textContent !== request) description.textContent = request;
   track.setAttribute("aria-valuetext", shown.name);
   if (paintedIndex !== index) {
     Array.from(ticks.children).forEach(function (tick, i) { tick.dataset.on = i <= index ? "1" : "0"; });
@@ -588,7 +645,7 @@ function onMove(event) {
 var detentIndex = -1;
 
 track.addEventListener("pointerdown", function (event) {
-  if (event.button !== 0 || activePointerId !== null) return;
+  if (persistent || event.button !== 0 || activePointerId !== null) return;
   track.setPointerCapture(event.pointerId);
   activePointerId = event.pointerId;
   snapIndex = null;
@@ -617,6 +674,7 @@ track.addEventListener("pointercancel", end);
 track.addEventListener("lostpointercapture", end);
 window.addEventListener("blur", function () { end(); });
 track.addEventListener("keydown", function (event) {
+  if (persistent) return;
   var levels = LEVELS[current];
   var next = null;
   if (event.key === "ArrowLeft" || event.key === "ArrowDown") next = Math.max(0, index - 1);
@@ -634,9 +692,48 @@ track.addEventListener("keydown", function (event) {
   startFrames();
 });
 
+function syncMode() {
+  if (!canPersist()) persistent = false;
+  if (canPersist()) {
+    host.dataset.persistent = persistent ? "on" : "off";
+    if (!infinity.isConnected) host.appendChild(infinity);
+  } else {
+    infinity.remove();
+    delete host.dataset.persistent;
+  }
+  infinity.setAttribute("aria-pressed", String(persistent));
+  track.setAttribute("aria-disabled", String(persistent));
+  track.tabIndex = persistent ? -1 : 0;
+  reset.hidden = surface !== "bot";
+  paintedIndex = -1;
+}
+
+function switchExample() {
+  var saved = preferences.get(keyOfSelection());
+  var gpt = /gpt/i.test(picker.value);
+  levelSelect.querySelector('[value="demo"]').disabled = !gpt;
+  current = saved ? saved.current : (gpt ? "demo" : "4");
+  levelSelect.value = current;
+  index = saved ? saved.index : 2;
+  persistent = !!saved && saved.persistent;
+  document.querySelector(".preview-card").dataset.panel = surface;
+  document.getElementById("effortLabel").textContent = surface === "bot" ? "思考强度" : "推理等级";
+  renderSpeed();
+  setLevels(current);
+}
+["bot", "agent"].forEach(function (name) {
+  document.getElementById(name).addEventListener("click", function () {
+    document.getElementById(surface).setAttribute("aria-pressed", "false");
+    surface = name;
+    this.setAttribute("aria-pressed", "true");
+    switchExample();
+  });
+});
+
 function setLevels(key) {
   var previous = LEVELS[current][index].id;
   current = key;
+  syncMode();
   var matching = LEVELS[key].findIndex(function (level) { return level.id === previous; });
   index = matching >= 0 ? matching : Math.min(index, LEVELS[key].length - 1);
   // 切档位模型时把引擎重置到当前档位（否则它会带着旧位置滑过去）
@@ -653,7 +750,8 @@ function setLevels(key) {
 /* 支持 ?level=off|low|medium|high|ultra|max（无头截图和自查都用它定位到具体档位） */
 (function applyQuery() {
   var wanted = (new URLSearchParams(location.search).get("level") || "").toLowerCase();
-  if (wanted === "off" || wanted === "max") current = "4";
+  if (wanted === "off") current = "4";
+  if (wanted === "persistent") persistent = true;
   var levels = LEVELS[current];
   for (var i = 0; i < levels.length; i += 1) {
     if (levels[i].id === wanted) { index = i; return; }
@@ -704,6 +802,7 @@ track.addEventListener("keydown", function (event) {
   if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) focusSettings(event);
 });
 
+syncMode();
 motion.x = motion.target = pctFromIndex(index, LEVELS[current].length);
 applyAppearance();
 window.addEventListener(settingsEventName(), function () { applyAppearance(); render(motion.x); });
