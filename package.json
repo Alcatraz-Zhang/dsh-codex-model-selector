@@ -1,6 +1,6 @@
 {
   "name": "dsh-codex-model-selector",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "icon": "./icon.png",
   "description": "为 DSH 和 DS Bot 提供 Codex 风格的推理滑条、本地 Persistent 模式与 GPT 速度控制，支持 Agent Teams 成员速度。",
   "license": "MIT",

@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Codex 模型选择器",
-    "description": "在经典 Agent 和 DS Bot 中用同一套滑条调节推理强度。GPT 模型可用闪电切换速度。在支持推理的 GPT Responses 路由上点 ∞ 开关本地 Persistent 模式，模型可读取本机 UTC 时间并在两次检查之间暂停等待。支持在 Agent Teams 计划审查中设置成员速度。可用性和费用由网关及上游服务决定。"
+    "description": "在经典 Agent 和 DS Bot 中用同一套滑条调节推理强度。GPT 模型可用闪电切换速度。在支持手动推理档的 Responses 和 Chat Completions 路由上点 ∞ 开关本地 Persistent 模式，模型可读取本机 UTC 时间并在两次检查之间暂停等待。支持在 Agent Teams 计划审查中设置成员速度。可用性和费用由网关及上游服务决定。"
   }
 }

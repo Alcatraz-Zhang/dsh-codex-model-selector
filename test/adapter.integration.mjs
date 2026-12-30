@@ -57,8 +57,23 @@ async function clockDeclarations(host) {
   return { schemas, tools, agent };
 }
 
-for (const protocol of ["openai-responses", "openai-completions"]) {
-  test("installed DSH adapter · " + protocol, { skip: !root && "Supply the DSH installation directory" }, async () => {
+function chatStream(call) {
+  const events = [
+    { delta: { role: "assistant", reasoning_content: "checking" }, finish_reason: null },
+    { delta: { tool_calls: [{ index: 0, type: "function", id: "call_wait", function: call }] }, finish_reason: null },
+    { delta: {}, finish_reason: "tool_calls" },
+  ].map(choice => "data: " + JSON.stringify({ id: "chat_fixture", object: "chat.completion.chunk",
+    choices: [{ index: 0, ...choice }] }) + "\n\n").join("");
+  return new Response(events + "data: [DONE]\n\n", { headers: { "Content-Type": "text/event-stream" } });
+}
+
+for (const [protocol, id] of [
+  ["openai-responses", "auto/gPt-test"],
+  ["openai-responses", "auto/auto/vendor-r"],
+  ["openai-completions", "codex/gPt-test"],
+  ["openai-completions", "auto/auto/vendor-c"],
+]) {
+  test("installed DSH adapter · " + protocol + " · " + id, { skip: !root && "Supply the DSH installation directory" }, async () => {
     const host = createRequire(resolve(root, "package.json"));
     const entry = host.resolve("@deepseek-ai/dsh-llm-pi-ai");
     const { PiAiAdapter } = await load(entry);
@@ -68,7 +83,7 @@ for (const protocol of ["openai-responses", "openai-completions"]) {
     const sdk = await load(resolve(dirname(pi), apiPath));
     const api = responses ? sdk.openAIResponsesApi() : sdk.openAICompletionsApi();
     const provider = "test-gateway";
-    const id = "auto/gPt-test";
+    const gpt = /gpt/i.test(id);
     const requests = [];
     let reply;
     const model = {
@@ -128,9 +143,8 @@ for (const protocol of ["openai-responses", "openai-completions"]) {
     choice = { persistent: false };
     const normal = await capture(prepared);
     assert.equal(effort(normal), "high");
-    assert.equal(normal.service_tier, "fast");
-    assert.deepEqual(normal, { ...initial, service_tier: "fast" });
-    if (responses) {
+    assert.deepEqual(normal, gpt ? { ...initial, service_tier: "fast" } : initial);
+    if (responses && gpt) {
       speed = "ultrafast";
       choice = { persistent: true };
       const { schemas, tools, agent } = await clockDeclarations(host);
@@ -217,8 +231,74 @@ for (const protocol of ["openai-responses", "openai-completions"]) {
       choice = { persistent: false };
       assert.deepEqual(await capture(prepared), { ...initial, service_tier: "ultrafast" });
     } else {
-      // A previously saved preference must not cross a protocol change.
+      const { schemas, tools, agent } = await clockDeclarations(host);
+      const task = { ...request, system: "Keep the original host rules.", tools: [...request.tools, ...schemas] };
+      const modelInfo = adapter.modelInfo(adapter.current(), provider, id);
+      const top = modelInfo.reasoning.efforts.at(-1).id;
+      const highest = await capture(adapter, { ...task, reasoningEffort: top });
       choice = { persistent: true };
+      const active = await capture(prepared, task);
+      assert.equal(effort(active), effort(highest));
+      assert.equal(effort(active), top === "max" ? "gateway-max" : top);
+      assert.equal(active.service_tier, gpt ? "fast" : undefined);
+      assert.equal(request.reasoningEffort, "high");
+      assert.deepEqual(active.tools, highest.tools);
+      assert.equal(active.tools.some(t => t.type === "clock"), false);
+      const records = responses ? active.input : active.messages;
+      assert.match(JSON.stringify(records), /<persistent_mode>.*codex_curr_time.*codex_sleep/);
+      assert.doesNotMatch(JSON.stringify(records), /"disabled"/);
+      if (responses) {
+        assert.deepEqual(active.reasoning, highest.reasoning);
+        assert.deepEqual(active.include, highest.include);
+        assert.equal(active.instructions, highest.instructions);
+        assert.deepEqual(records.filter(x => x.type === "configuration_update"),
+          highest.input.filter(x => x.type === "configuration_update"));
+      } else {
+        assert.ok(["developer", "system"].includes(records[0].role));
+        assert.match(JSON.stringify(records[0]), /Keep the original host rules/);
+        assert.deepEqual(records.slice(1), highest.messages.slice(1));
+        assert.equal(active.input, undefined);
+        const sleep = tools.find(t => t.name === "codex_sleep");
+        const args = { duration_ms: 1 };
+        reply = chatStream({ name: sleep.name, arguments: JSON.stringify(args) });
+        const content = [];
+        let replayState;
+        const count = requests.length;
+        for await (const event of prepared.stream(task)) {
+          if (event.type === "block-end") content.push(event.block);
+          if (event.type === "finish") {
+            assert.equal(event.reason.kind, "tool-calls");
+            replayState = event.replayState;
+          }
+        }
+        reply = undefined;
+        assert.equal(requests.length, count + 1);
+        const call = content.at(-1);
+        assert.equal(call.name, sleep.name);
+        const result = await sleep.execute(JSON.parse(call.arguments), { agent, signal: request.signal });
+        assert.equal(result.reason, "elapsed");
+        const messages = [
+          ...task.messages,
+          { role: "assistant", source: { kind: "model", provider, model: id, replayState }, content },
+          { role: "tool", toolCallId: call.id, source: { kind: "tool", callId: call.id }, content: sleep.output.render(args, result) },
+        ];
+        const continued = await capture(prepared, { ...task, messages });
+        assert.deepEqual(continued.messages.slice(0, records.length), records);
+        const tail = continued.messages.slice(records.length);
+        assert.deepEqual(tail.map(item => item.role), ["assistant", "tool"]);
+        assert.equal(tail[0].tool_calls[0].id, tail[1].tool_call_id);
+        assert.match(JSON.stringify(tail[1]), /elapsed/);
+        assert.equal(effort(continued), effort(highest));
+        choice = { persistent: false };
+        const control = await capture(prepared, { ...task, messages, reasoningEffort: top });
+        assert.deepEqual(tail, control.messages.slice(records.length), "same tool and reasoning replay as native DSH");
+        choice = { persistent: true };
+      }
+      await capture(prepared, { ...request, tools: [
+        { ...request.tools[0], name: "clock__curr_time", description: "Return the current UTC time." },
+        { ...request.tools[0], name: "clock__sleep", description: "Wait until the duration elapses or new input arrives. Return elapsed milliseconds and UTC time." },
+      ] }, true);
+      choice = { persistent: false };
       assert.deepEqual(await capture(prepared), normal);
     }
     restore();

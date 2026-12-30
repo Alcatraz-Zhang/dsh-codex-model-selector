@@ -4,12 +4,12 @@
 
 ## 先看结论
 
-有明显的功能重叠。星空滑条、∞ 开关、持续任务提示和本地等待都已有同类实现。这个项目适合希望在 **经典 Agent 和 DS Bot 用同一套控件，在 GPT Responses 路由上用本地工具管理当前任务的等待与时间预算** 的用户。若需求是设定独立的验收人、跑满指定轮数，或用任意模型在会话空闲时继续工作，DSH Goal 或专门的任务管理插件更合适。
+有明显的功能重叠。星空滑条、∞ 开关、持续任务提示和本地等待都已有同类实现。这个项目适合希望在 **经典 Agent 和 DS Bot 用同一套控件，在 Responses 和 Chat Completions 路由上用本地工具管理当前任务的等待与时间预算** 的用户。若需求是设定独立的验收人、跑满指定轮数，或用任意模型在会话空闲时继续工作，DSH Goal 或专门的任务管理插件更合适。
 
 | 执行过程 | 本插件的行为 |
 | --- | --- |
 | 选中 ∞ | 分会话、供应商和模型保存开关。保留 DSH 的原始推理档位。 |
-| 本轮的每次实际模型请求 | 沿用 Codex 的 `reasoning.effort = "disabled"` 映射，按本轮状态加入开发者指令、截止时间和 UTC 提醒。速度独立。 |
+| 本轮的每次实际模型请求 | GPT Responses 沿用 Codex 的 `disabled` 映射，其他受支持路由使用 DSH 目录里的最高档。按本轮状态加入工作指令和时间预算。速度独立。 |
 | 工具执行与续接 | 优先使用对应任务本身的等待机制。在 DSH 内通过 `codex_curr_time` 查看 UTC 时间，用 `codex_sleep` 定时等待或响应插话。 |
 | 到达停止条件 | 模型可随时完成。插件不发起第二次验收请求，不创建或续订 Goal，不改变文件权限，不在宿主外定时唤醒。 |
 | 关闭 ∞ | 唤醒本地等待。下一次请求撤掉持续模式指令和覆盖，继续使用原档位。停止当前生成请用 DSH 的停止按钮。 |
@@ -20,7 +20,7 @@
 
 | Codex 的公开实现 | 本插件的适配 |
 | --- | --- |
-| [Persistent 请求映射](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/protocol/src/openai_models/reasoning_effort.rs#L36-L37) | UI 仍显示 Persistent。请求使用 `reasoning.effort = "disabled"`，不发托管 `clock`、实验性 `reasoning.experimental.persistent` 或与之冲突的固定档位。 |
+| [Persistent 请求映射](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/protocol/src/openai_models/reasoning_effort.rs#L36-L37) | 仅 GPT Responses 使用这项映射。请求使用 `reasoning.effort = "disabled"`，不发托管 `clock`、实验性 `reasoning.experimental.persistent` 或与之冲突的固定档位。 |
 | [推理上下文](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/core/src/client.rs#L1375-L1380)和[并行工具设置](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/core/src/client.rs#L1557) | 本地模型明确声明 `use_responses_lite: true` 或 `useResponsesLite: true` 时，才额外写入 `context: "all_turns"` 并关闭并行工具调用。插件不启用 Lite 传输，不模拟 Codex 客户端请求头。 |
 | [本轮指令与截止时间更新](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/core/src/context/world_state/persistent_mode.rs) | 本轮首次请求使用自行编写的 DSH 指令，保留 Bot 人格和权限。只提示当前可用的工具。新预算生效时只追加替换截止时间的说明。 |
 | [时钟](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/core/src/tools/handlers/current_time.rs)和[睡眠](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/core/src/tools/handlers/sleep.rs) | 将 `clock.curr_time` 和 `clock.sleep` 适配为 DSH 函数 `codex_curr_time`、`codex_sleep`。时钟用 `YYYY-MM-DD HH:MM:SS UTC` 格式。等待返回 `elapsed_ms` 与 `reason`。插话唤醒，关闭 ∞ 结束等待，停止或卸载清理计时器。 |
@@ -29,13 +29,52 @@
 
 DSH 通常不提供 Codex 的模型目录信息。本插件在缺少有效预算时采用[开源测试里的时间示例](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/core/tests/suite/snapshots/all__suite__scenarios__persistent_deadline_refreshes_during_an_unattended_turn.snap)，从本轮首次启用起给出 24 小时预算。仍在运行的任务满 12 小时后，在下一次模型请求时刷新。错过多个周期只按当前时间刷新一次。这个默认值由本插件选择，实际用量由网关和模型决定。插件没有模拟 Codex 专属的价格单位或费用预算，也不保证模型会一直工作到截止时间。等待工具会拒绝会超出当前预算的等待，其他工作由模型和 DSH 自身管理。
 
-[OpenAI 的托管持续推理协议](https://developers.openai.com/api/docs/guides/persistent-reasoning)是本插件 `1.3.0` 的旧实现。`1.4.0` 不依赖服务端的 `reasoning_deadline` 或时钟事件。模型请求仍需通过网关，第三方适配器可能拒绝 `disabled`。插件不探测、不重试、不切换到其他协议。
+[OpenAI 的托管持续推理协议](https://developers.openai.com/api/docs/guides/persistent-reasoning)是本插件 `1.3.0` 的旧实现。从 `1.4.0` 起，插件不依赖服务端的 `reasoning_deadline` 或时钟事件。模型请求仍需通过网关，第三方适配器可能拒绝 `disabled`。插件不探测、不重试、不切换到其他协议。
 
-[Codex 的长任务说明](https://learn.chatgpt.com/docs/long-running-work)介绍了 Persistent 和 `/goal`。DSH 有独立的 Goal 服务与 [Goal Round Driver](https://github.com/deepseek-ai/deepseek-harness/tree/master/packages/goal/goal-round-driver)。即使本插件的 ∞ 已关闭，用户之前创建的 DSH Goal 仍可能继续工作。
+## Codex 什么时候会继续，什么时候会停
+
+[开源终端的命令分派](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/tui/src/chatwidget/slash_dispatch.rs#L528-L542)在 Persistent 可用时，会把单独输入的 `/goal` 交给 [Persistent 的模型选择逻辑](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/tui/src/chatwidget/model_command.rs#L187-L219)。这个入口只开启模式。带参数的 [`/goal <目标>`](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/tui/src/chatwidget/slash_dispatch.rs#L1162-L1186)另走目标管理逻辑。官方测试既断言切换模式时[没有提交任务](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/tui/src/chatwidget/tests/slash_commands.rs#L1068-L1084)，也在[关闭 Goals 的条件下验证了工作和睡眠状态](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/tui/src/chatwidget/tests/slash_commands.rs#L1128-L1146)。
+
+| 场景 | 开源 Codex 的处理 |
+| --- | --- |
+| 有工作可做 | 根据模型设置加入[持续执行指令](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/core/src/session/world_state.rs#L462-L469)和时间预算。工具结果或待处理输入可触发[同一轮中的下一步](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/core/src/session/turn.rs#L887-L927)。[Sleep](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/core/src/tools/handlers/sleep.rs#L101-L131) 保持当前工具调用，等计时结束或用户输入。 |
+| 模型提前给出最终回答 | 没有后续工作时进入[停止检查](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/core/src/session/turn.rs#L1059-L1113)。配置的 Stop hook 可提供继续工作的提示。单独开启 Persistent 没有内置的逐项验收保证，时间预算也不强制跑满。 |
+| 连接中断、服务端明确截断 | 通用的[传输恢复策略](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/core/src/responses_retry.rs#L143-L196)根据错误和配置决定是否重试。服务端明确返回的 [`ResponseIncomplete`](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/core/src/responses_retry.rs#L68-L80) 会[直接作为终止错误返回](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/core/src/session/turn.rs#L2408-L2420)。断流、明确的未完成响应和正常结束是不同情况。 |
+| 另有活跃的线程 Goal | [独立的 Goal 扩展](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/ext/goal/src/extension.rs#L186-L207)在空闲时检查目标，满足[续轮条件](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/ext/goal/src/runtime.rs#L443-L507)才会开新一轮。不可重试或重试耗尽时，它会[阻止目标反复续轮](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/ext/goal/src/extension.rs#L429-L449)，避免重复消耗。 |
+
+这些结论限于上述开源客户端版本。可以从中确认本地控制流程，无法据此推断 OpenAI 托管服务的内部调度，也无法保证某个模型会正确判断任务完成。
+
+## DSH 的档位和等待行为
+
+DSH 的 [pi-ai 适配器](https://unpkg.com/@deepseek-ai/dsh-llm-pi-ai@0.4.0-rc.2/src/adapter.ts)在发请求前校验档位。无条件传 `max` 可能在本地触发 `UNSUPPORTED_REASONING_EFFORT`。[目录](https://unpkg.com/@deepseek-ai/dsh-llm-pi-ai@0.4.0-rc.2/src/models.ts)按强度排列可选档位。自 `1.5.0` 起，Chat Completions 和非 GPT Responses 取当前快照中最后一个手动推理档，只替换这次调用的 `reasoningEffort`，让 pi-ai 继续处理供应商映射。Chat 的工作指令随首条系统消息发送，时间预算续期时才更新窗口时间，避免每次工具返回都改动开头的时间戳。
+
+以下结果来自 DSH `0.4.0-rc.2` 和 pi-ai `1.12.0` 内置模型的离线请求截取。每一项都与同一模型手选最高档的请求做了比较。没有访问付费服务。
+
+| 模型样本 | 最高档 | 请求中的推理控制 |
+| --- | --- | --- |
+| Kimi K2.6 | High | `thinking.type = "enabled"` |
+| Qwen3.7 Plus（qwen-token-plan） | High | `enable_thinking = true` |
+| DeepSeek V4 Pro | Max | `thinking.type = "enabled"` 和 `reasoning_effort = "max"` |
+| Grok 4.3 | XHigh | `reasoning.effort = "xhigh"` |
+
+最高档只代表当前路由向 DSH 声明的上限。网关可能把同一 ID 分配给不同模型。尤其是 `auto/auto/gpt-6.3-astra` 的 Responses 路由仍会走 `disabled` 分支，插件看不到下一跳，无法保证第三方模型的实际思考行为。
+
+DSH 的 [Goal Round Driver](https://unpkg.com/@deepseek-ai/dsh-goal-round-driver@0.4.0-rc.2/src/index.ts)在会话空闲、目标仍为 `active` 且 `armed`、没有竞争输入、子任务和轮数等条件允许时安排下一轮。阻塞式等待期间会话仍在工作。如果模型先提交最终回答而目标继续生效，驱动器可能马上续轮。**关闭 ∞ 不会暂停独立的 Goal。**
+
+### 其他插件能否避免反复检查实验
+
+| 插件 | 等待机制 | 如果模型只报告「还在运行」就结束本轮 |
+| --- | --- | --- |
+| [dsh-responses-persistent 0.4.4](https://unpkg.com/dsh-responses-persistent@0.4.4/clock.js) | `clock__sleep` 本地等待 1 毫秒到 12 小时，输入可唤醒。 | 自身不创建 Goal。未调用等待时，单靠此插件不会再次检查。 |
+| [@supaaa/dsh-persistent-mode 0.6.0](https://unpkg.com/@supaaa/dsh-persistent-mode@0.6.0/src/wait.js) | 可选 `persistent_wait`，1 到 3600 秒，检查剩余预算。 | 结合 Goal 和验收规则。目标仍生效时可续轮，未调用等待时没有固定的实验轮询间隔。 |
+| [dsh-codex-persistent 1.3.0](https://unpkg.com/dsh-codex-persistent@1.3.0/host.js) 和 [dsh-codex-continuity 2.1.3](https://github.com/guishen101/dsh-codex-continuity/blob/main/lib/index.js) | 分别设置时间、轮数或用量预算。 | 预算可限制消耗，未保证相邻两次检查之间的最短间隔。 |
+| [ZeZhizhan/dsh-persistent-mode 0.2.0](https://github.com/ZeZhizhan/dsh-persistent-mode/blob/main/src/host.js#L210-L245) | 看下一步标记、复核结果及限制，使用 Goal 或追加输入。 | 可在无进展等条件下停止。没有实验状态变化才唤醒的保证。 |
+
+核对的版本里没有发现通用的「本地监听实验文件或进程，状态变化后才请求模型」机制。本插件优先提示使用任务自身的等待工具，其次在同一轮里调用 `codex_sleep`。只开 ∞ 时，即使模型过早交卷也不会自动补发一条消息。若必须保证跨进程或跨重启监控，可由实验程序发出明确的完成事件，或使用独立的定时检查任务。
 
 ## 和两个上游的差异
 
-- [Microqian2th/dsh-codex-effort-slider 2.0.8](https://github.com/Microqian2th/dsh-codex-effort-slider/tree/v2.0.8) 已有可选的 Persistent 滑条和 ∞。在 High 打开 ∞，模型仍用 High。可选联动的 [beginGoal](https://github.com/Microqian2th/dsh-codex-effort-slider/blob/v2.0.8/lib/client.js#L2565-L2594) 只在输入框插入原生 `/goal` 标记，用户填写并发送后目标才启动。本插件使用本地时间预算，在支持的 Responses 请求中映射 Persistent，不操作输入框。
+- [Microqian2th/dsh-codex-effort-slider 2.0.8](https://github.com/Microqian2th/dsh-codex-effort-slider/tree/v2.0.8) 已有可选的 Persistent 滑条和 ∞。在 High 打开 ∞，模型仍用 High。可选联动的 [beginGoal](https://github.com/Microqian2th/dsh-codex-effort-slider/blob/v2.0.8/lib/client.js#L2565-L2594) 只在输入框插入原生 `/goal` 标记，用户填写并发送后目标才启动。本插件使用本地时间预算，按协议选择推理参数，不操作输入框。
 - [tlsneo/dsh-gpt-fastmode 0.3.0](https://github.com/tlsneo/dsh-gpt-fastmode/blob/main/index.js) 负责请求速度，Fast 映射为 `priority`。本插件按网关约定发送 `fast` 或 `ultrafast`。速度和持续推理可以分别调整，普通模型菜单、DS Bot 和 Agent Teams 沿用各自的速度设置。
 
 ## 名称带 Persistent 的市场项目

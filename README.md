@@ -16,7 +16,16 @@
 
 点 **∞** 开启 Persistent，深紫色轨道会延伸至最右端，∞ 成为圆形滑块。此时滑条锁定，闪电仍可调速。在原位置再点一次即可恢复之前的推理等级。**Persistent 默认关闭**，按会话、供应商和完整模型 ID 记忆，与速度分开保存。
 
-∞ 仅在有手动推理档的 GPT Responses 路由上显示，包括名称含 `gpt` 的第三方网关路由。Chat Completions 保留普通滑条和速度控制。插件只读 DSH 本地模型目录，不发送探测请求。**网关仍须接受 `reasoning.effort = "disabled"` 和工具调用。** 若上游拒绝，DSH 会显示原始错误。插件不会自动降档或重试，点 ∞ 关闭即可恢复。
+**∞ 根据 DSH 当前模型目录和协议显示。** 需要 pi-ai 适配器、手动推理档位和工具调用支持。模型经由 Magpie、ZenMux 或直接连接供应商，选择规则相同。
+
+| DSH 路由 | 打开 ∞ 时的推理设置 |
+| --- | --- |
+| Responses 或 Azure Responses，完整 Model ID 含 `gpt`，忽略大小写 | 沿用开源 Codex 的 `reasoning.effort = "disabled"` 映射。上游需要能识别该值。 |
+| 其他 Responses 或 Azure Responses | 使用当前模型在 DSH 目录里列出的最高有效推理档。 |
+| Chat Completions，包括 GPT | 使用当前模型在 DSH 目录里列出的最高有效推理档。 |
+| 其他协议或没有手动推理档 | 隐藏 ∞。原有模型和推理控件照常工作。 |
+
+例如，`auto/auto/vendor-model` 的最高档是 High 时，插件将本次调用的档位设为 High，由 DSH 和 pi-ai 生成供应商所需的参数。只支持开关的模型可能只收到 `thinking.type = "enabled"` 或 `enable_thinking = true`。插件不探测远端能力，目录与实际模型可能不一致。网关把带 `gpt` 的 Responses 路由转发给其他模型时，也会收到 `disabled`，请核对网关映射。上游报错由 DSH 原样处理，插件不自动重试或降档。
 
 ### Persistent 如何推进任务
 
@@ -28,9 +37,11 @@
 
 ### 等待和唤醒
 
-例如，开启 ∞ 后可以要求模型「检查这次构建，尚未完成时每隔两分钟再看一次，构建结束或 30 分钟后停止」。何时等待由模型决定。仅开启 ∞ 不会自动轮询。
+例如，开启 ∞ 后可以说「帮我盯这次实验。每隔 30 分钟检查一次，未完成就调用等待工具。成功、失败或 6 小时后停止并汇报」。模型调用 `codex_sleep` 时，DSH 保持当前轮，计时期间这个工具不发模型请求。醒来后的检查仍会消耗用量。
 
-- **读时间**　DSH 的 `codex_curr_time({})` 返回本机 UTC 时间。插件也会在本轮请求中随消息附上时间提醒，无需为提醒额外调用模型。
+**避免空转**　若会话中已有激活的 DSH Goal，可先用 `/goal pause` 暂停。只开 ∞ 时，模型若提前提交最终回答，监控也会结束。插件没有常驻进程或文件监听，不能保证断流、截断或应用重启后继续。需要无人值守的可靠通知时，可由实验程序发完成通知，或另设有检查间隔和停止条件的心跳任务。
+
+- **读时间**　DSH 的 `codex_curr_time({})` 返回本机 UTC 时间。Responses 会在请求中随消息附上时间提醒，Chat Completions 会标注当前预算窗口起点和截止时间。需要准确的当前时间时调用本地时钟。
 - **等任务**　DSH 已有 `wait_agent`（10 秒至 1 小时）和 `job_output`，分别适合等收件箱消息和已有后台任务。DS Bot 可能隐藏 `wait_agent`。插件保持宿主的工具权限。
 - **定时暂停**　参考 Codex 的 `clock.sleep`，插件只给开启 Persistent 的会话注册本地工具 `codex_sleep`。单次 `duration_ms` 为 1 至 43,200,000 毫秒，最长 12 小时。到时返回实际等待时长和结束原因，由 DSH 接续当前轮。暂停本身不调用模型，恢复检查会消耗用量。
 - **等待限制**　等待占用本轮预算，预计无法在当前截止时间前结束的等待会返回工具错误。用户另设的更短期限、按时收尾和检查结果由模型负责。插件不会强行终止其他工具或正在生成的回答。
@@ -47,7 +58,7 @@
 <details>
 <summary>Persistent 会给网关发送什么？</summary>
 
-启用 ∞ 时，常规 Responses 请求的推理参数如下。其他推理字段、已有工具和独立的速度设置会保留。
+开启 ∞ 后，**GPT Responses** 请求的推理参数如下。其他推理字段、已有工具和独立的速度设置会保留。
 
 ```json
 {
@@ -55,9 +66,11 @@
 }
 ```
 
-`disabled` 是开源 Codex 对 Persistent 的[请求映射](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/protocol/src/openai_models/reasoning_effort.rs#L36-L37)。本插件停止发送 `reasoning.experimental.persistent` 和托管 `clock`。仅当模型元数据明确启用 Responses Lite 时，才另外写入 `reasoning.context = "all_turns"` 和 `parallel_tool_calls = false`。普通 GPT 路由不会因模型名而自动启用 Lite。
+`disabled` 是开源 Codex 对 Persistent 的[请求映射](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/protocol/src/openai_models/reasoning_effort.rs#L36-L37)。本插件不依赖托管的 `reasoning.experimental.persistent` 和 `clock`。仅当模型元数据明确启用 Responses Lite 时，才另外写入 `reasoning.context = "all_turns"` 和 `parallel_tool_calls = false`。普通 GPT 路由不会因模型名而自动启用 Lite。
 
-DSH 常用的无状态请求会在 `input` 中附加本轮工作指令、UTC 截止时间和当前时间提醒。使用会话或已存储响应续接时，指令附在本次 `instructions` 中。插件不改写 DSH 会话记录，关闭 ∞ 后下一次请求不再附加。详见[请求适配](lib/bridge.js)、[时间与工作指令](lib/persistent-mode.js)、[参数映射](lib/reasoning.js)和[本地时钟与等待](lib/sleep.js)。
+对于其他 Responses 和所有 Chat Completions 路由，插件在 DSH 校验前为单次调用选定最高档，不把 `disabled` 写入请求，不改动供应商的思考开关、工具声明和推理历史。Chat Completions 保留原有首条 system 或 developer 消息，将工作指令和时间预算附在末尾。没有这类消息时加入一条 system 消息。
+
+DSH 常用的无状态 Responses 请求会在 `input` 中附加本轮工作指令、UTC 截止时间和当前时间提醒。使用会话或已存储响应续接时，指令附在本次 `instructions` 中。插件不改写 DSH 会话记录，关闭 ∞ 后下一次请求不再附加。详见[请求适配](lib/bridge.js)、[时间与工作指令](lib/persistent-mode.js)、[参数映射](lib/reasoning.js)和[本地时钟与等待](lib/sleep.js)。
 
 </details>
 
@@ -113,7 +126,7 @@ Ultrafast 再点一次回到 Standard，清除当前组合的速度设置。DSH 
 
 ## 安装
 
-`1.4.0` 将 ∞ 改为本地 Persistent 模式。升级自 `1.3.0` 会沿用开关、原始推理档、速度偏好和外观设置，已开启 ∞ 的路由也会使用新协议。使用尚未发布的版本时，请按下文的本地安装方式安装。
+`1.5.0` 将本地 Persistent 扩展到 Chat Completions 和非 GPT 的 Responses 路由。升级会保留已有的 ∞ 开关、原始推理档、速度偏好和外观设置。相同会话、供应商和模型 ID 切换协议后，按新协议选择请求参数。尚未发布到 npm 的版本请用本地安装包试用。
 
 已通过 npm 安装的用户，在「已安装插件 → Codex 模型选择器 → 版本」点击「重新检查」，选择新版本并点击「更新」，按提示重启 DSH。从 Git 分支切换到 npm 时，先卸载分支版选择器，再用下方包名安装。
 
@@ -142,7 +155,7 @@ dsh plugin --profile web add dsh-codex-model-selector
 在桌面版中解压 ZIP，在「添加插件」中填入包含 `package.json` 的插件目录绝对路径。DSH Web 可以直接安装本地 npm 压缩包。将下面的路径换成实际下载位置。
 
 ```sh
-dsh plugin --profile web add /path/to/dsh-codex-model-selector-1.4.0.tgz
+dsh plugin --profile web add /path/to/dsh-codex-model-selector-1.5.0.tgz
 ```
 
 要试用独立分支上的代码，在「添加插件」中粘贴以下完整地址，保留 `#` 后的分支名。
@@ -175,7 +188,7 @@ github:Alcatraz-Zhang/dsh-codex-model-selector#feature/codex-model-selector
 
 [请求适配](lib/bridge.js)依赖 DSH 的 pi-ai 适配器内部方法 `streamWithSnapshot`，在单次对话请求的 `onPayload` 中写入顶层参数。标题等标记了其他用途的请求不受影响。若没有可用的 pi-ai 适配器，保存加速设置会显示错误。DSH 更新内部接口后可能需要适配。
 
-[推理适配](lib/reasoning.js)用当前模型快照核对 Responses 路由。无状态请求保留加密推理记录，按本轮 `AbortSignal` 与路由关联本地预算。通过输入前缀摘要确定先前的指令和时间提醒应放回哪里，避免插话时移动原有消息。历史压缩后沿用当前预算，按新上下文重建提示。插件不保存第二份聊天记录。路由改了协议或不再提供推理档时，插件会暂停不兼容的选择。
+[推理适配](lib/reasoning.js)从请求使用的模型快照读取 `api` 和按强度排序的 `reasoning.efforts`。通用模式取最后一个有效的手动档位 ID。无状态 Responses 请求保留加密推理记录，按本轮 `AbortSignal` 与路由关联本地预算。通过输入前缀摘要确定先前的指令和时间提醒应放回哪里，避免插话时移动原有消息。历史压缩后沿用当前预算，按新上下文重建提示。插件不保存第二份聊天记录。路由切到不支持的协议或不再提供手动推理档时，插件会暂停不兼容的选择。
 
 等待状态通过 DSH 已认证的本地连接按会话和路由推送，只包含剩余毫秒数。前台控件在 ∞ 生效时订阅，倒计时由客户端绘制，无需轮询模型。连接不支持流式响应时，倒计时可能不显示，不影响工具执行。
 

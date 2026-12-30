@@ -304,7 +304,9 @@ ${css}
       <select id="model">
         <option value="auto/gpt-6.3-astra">auto/gpt-6.3-astra · Responses</option>
         <option value="codex/GPT-5.5">codex/GPT-5.5 · Chat Completions</option>
-        <option value="deepseek-v4-flash">deepseek-v4-flash</option>
+        <option value="deepseek-v4-flash">deepseek-v4-flash · Chat Completions</option>
+        <option value="auto/auto/model-r">auto/auto/model-r · Responses</option>
+        <option value="other/model">其他协议 · 仅滑条</option>
       </select>
       <label for="levels">档位示例</label>
       <select id="levels">
@@ -355,7 +357,7 @@ function showName(model) {
   return model === "auto/gpt-6.3-astra" ? "GPT-6.3 Astra" : model.split("/").pop();
 }
 function canPersist() {
-  return picker.value === "auto/gpt-6.3-astra";
+  return picker.value !== "other/model";
 }
 function renderSpeed() {
   var model = picker.value;
@@ -365,7 +367,7 @@ function renderSpeed() {
   var wire = document.getElementById("wire");
   if (!/gpt/i.test(model)) {
     speed.remove();
-    wire.textContent = "此模型仅显示推理强度";
+    wire.textContent = canPersist() ? "非 GPT · 不添加 service_tier" : "此模型仅显示推理强度";
     return;
   }
   if (!speed.isConnected) card.appendChild(speed);
@@ -559,7 +561,11 @@ function render(pct, time) {
   track.setAttribute("aria-valuemax", String(levels.length - 1));
   track.setAttribute("aria-valuenow", String(persistent ? levels.length - 1 : index));
   if (activePointerId === null) preferences.set(keyOfSelection(), { current, index, persistent });
-  var request = persistent ? 'effort = disabled · 本地时钟与等待' : "effort = " + shown.id;
+  var request = "effort = " + shown.id;
+  if (persistent) {
+    request = picker.value === "auto/gpt-6.3-astra" ? "effort = disabled" : "DSH 最高档 · " + levels.at(-1).name;
+    request += " · 本地时钟与等待";
+  }
   var description = document.getElementById("request");
   if (description.textContent !== request) description.textContent = request;
   track.setAttribute("aria-valuetext", shown.name);
