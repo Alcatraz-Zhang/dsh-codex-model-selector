@@ -34,23 +34,27 @@ function sse(output) {
 
 // Use the installed DSH version to check both sides of the local tool
 // contract, then send its public schema through that version's pi-ai adapter.
-async function sleepDeclaration(host) {
+async function clockDeclarations(host) {
   const api = await load(host.resolve("@deepseek-ai/dsh-tools"));
   const agent = { id: "sample", model: { current: () => ({}) }, inbox: { nextStep: [] } };
-  let tool;
+  let tools;
   createSleepTool(() => "sample").register({
     agents: new Map([[agent.id, agent]]),
     on() {},
     effect: start => start(),
-    tools: { include: source => { [tool] = source.getAll(agent); } },
+    tools: { include: source => { tools = source.getAll(agent); } },
   });
-  api.assertObjectJsonSchema(tool.parameters);
-  api.assertSupportedJsonSchema(tool.output.schema);
-  const args = { duration_ms: 1 };
-  assert.deepEqual(api.validateJsonSchemaValue(tool.parameters, args), []);
-  const result = await tool.execute(args, { agent, signal: AbortSignal.timeout(1000) });
-  assert.deepEqual(api.validateJsonSchemaValue(tool.output.schema, result), []);
-  return { schema: api.projectToolSchema(tool, true), tool, agent };
+  const schemas = [];
+  for (const tool of tools) {
+    api.assertObjectJsonSchema(tool.parameters);
+    api.assertSupportedJsonSchema(tool.output.schema);
+    const args = tool.name === "codex_sleep" ? { duration_ms: 1 } : {};
+    assert.deepEqual(api.validateJsonSchemaValue(tool.parameters, args), []);
+    const result = await tool.execute(args, { agent, signal: AbortSignal.timeout(1000) });
+    assert.deepEqual(api.validateJsonSchemaValue(tool.output.schema, result), []);
+    schemas.push(api.projectToolSchema(tool, true));
+  }
+  return { schemas, tools, agent };
 }
 
 for (const protocol of ["openai-responses", "openai-completions"]) {
@@ -129,72 +133,82 @@ for (const protocol of ["openai-responses", "openai-completions"]) {
     if (responses) {
       speed = "ultrafast";
       choice = { persistent: true };
-      const { schema, tool, agent } = await sleepDeclaration(host);
-      const task = { ...request, tools: [...request.tools, schema] };
+      const { schemas, tools, agent } = await clockDeclarations(host);
+      const task = { ...request, tools: [...request.tools, ...schemas] };
       const persistent = await capture(prepared, task);
-      assert.equal(persistent.reasoning.experimental.persistent.deadline, "24h");
+      assert.equal(persistent.reasoning.experimental?.persistent, undefined);
+      assert.equal(persistent.reasoning.context, undefined);
       assert.equal(persistent.service_tier, "ultrafast");
-      assert.equal(persistent.tools.filter(t => t.type === "clock").length, 1);
+      assert.equal(persistent.tools.filter(t => t.type === "clock").length, 0);
+      assert.equal(persistent.tools.filter(t => t.name === "codex_curr_time").length, 1);
       const local = persistent.tools.filter(t => t.type === "function" && t.name === "codex_sleep");
       assert.equal(local.length, 1);
       assert.deepEqual(local[0].parameters.required, ["duration_ms"]);
       assert.equal(local[0].parameters.properties.duration_ms.type, "integer");
       assert.ok(persistent.tools.some(t => t.name === "subagent"));
       assert.ok(persistent.include.includes("reasoning.encrypted_content"));
-      assert.equal(persistent.reasoning.effort, undefined);
+      assert.equal(persistent.reasoning.effort, "disabled");
       assert.ok(!persistent.input.some(x => x.type === "configuration_update"));
       assert.equal(persistent.instructions, initial.instructions);
       const modes = persistent.input.filter(x => x.role === "developer" && x.content?.[0]?.text?.startsWith("<persistent_mode>"));
       assert.equal(modes.length, 1);
+      const taskIndex = persistent.input.findLastIndex(x => x.role === "user");
+      assert.equal(persistent.input[taskIndex - 2], modes[0]);
+      assert.match(persistent.input[taskIndex - 1].content[0].text, /^<developer_instructions>/);
+      assert.match(persistent.input.at(-1).content[0].text, /^<current_time_reminder>/);
       assert.match(modes[0].content[0].text, /codex_sleep/);
       assert.ok(!JSON.stringify(initial).includes("<persistent_mode>"));
 
-      // Reconstruct the next step from the adapter's actual replay envelope,
-      // just as DSH does. Never supply the missing clock records ourselves.
-      const output = [
-        { type: "reasoning_deadline", id: "rd_1", reason: "activated", deadline: "2030-01-02T00:00:00Z" },
-        { type: "current_time_reminder", id: "ctr_1", current_time: "2030-01-01T00:00:00Z" },
-        { type: "reasoning", id: "rs_1", summary: [], encrypted_content: "opaque" },
-        { type: "clock_call", id: "cc_1", call_id: "clock_1" },
-        { type: "clock_call_output", id: "cco_1", call_id: "clock_1", output: "2030-01-01T00:00:01Z" },
-        { type: "function_call", id: "fc_1", call_id: "call_1", name: "codex_sleep", arguments: '{"duration_ms":1}' },
-      ];
-      reply = sse(output);
-      const content = [];
-      let replayState;
-      const count = requests.length;
-      for await (const event of prepared.stream(task)) {
-        if (event.type === "block-end") content.push(event.block);
-        if (event.type === "finish") {
-          assert.equal(event.reason.kind, "tool-calls");
-          replayState = event.replayState;
+      assert.match(modes[0].content[0].text, /codex_curr_time/);
+      assert.match(JSON.stringify(persistent.input), /The task deadline is .*? UTC/);
+
+      // Dispatch each local tool through its actual DSH schema, replay a
+      // signed reasoning item and feed the result and steering back to Pi.
+      const messages = [...request.messages];
+      for (const [i, tool] of [...tools].reverse().entries()) {
+        const args = tool.name === "codex_sleep" ? { duration_ms: 1 } : {};
+        const output = [
+          { type: "reasoning", id: "rs_" + i, summary: [], encrypted_content: "opaque" },
+          { type: "function_call", id: "fc_" + i, call_id: "call_" + i, name: tool.name, arguments: JSON.stringify(args) },
+        ];
+        reply = sse(output);
+        const content = [];
+        let replayState;
+        const count = requests.length;
+        for await (const event of prepared.stream({ ...task, messages })) {
+          if (event.type === "block-end") content.push(event.block);
+          if (event.type === "finish") {
+            assert.equal(event.reason.kind, "tool-calls");
+            replayState = event.replayState;
+          }
         }
+        reply = undefined;
+        assert.ok(replayState);
+        assert.equal(requests.length, count + 1);
+        const start = requests.at(-1);
+        const call = content.at(-1);
+        assert.equal(call.name, tool.name);
+        const result = await tool.execute(JSON.parse(call.arguments), { agent, signal: request.signal });
+        if (tool.name === "codex_sleep") assert.equal(result.reason, "elapsed");
+        else assert.match(result.current_time, / UTC$/);
+        messages.push(
+          { role: "assistant", source: { kind: "model", provider, model: id, replayState }, content },
+          { role: "tool", toolCallId: call.id, source: { kind: "tool", callId: call.id },
+            content: tool.output.render(args, result) },
+          { role: "user", content: [{ type: "text", text: "Also check the result" }] },
+        );
+        const continued = await capture(prepared, { ...task, messages });
+        assert.deepEqual(continued.input.slice(0, start.input.length), start.input);
+        const replay = continued.input.slice(start.input.length);
+        assert.deepEqual(replay.slice(0, 2).map(item => item.type), output.map(item => item.type));
+        assert.equal(replay[0].encrypted_content, "opaque");
+        assert.equal(replay[2].type, "function_call_output");
+        assert.equal(replay[2].call_id, replay[1].call_id);
+        assert.ok(JSON.stringify(replay[2]).includes(tool.name === "codex_sleep" ? "elapsed" : "current_time"));
+        assert.equal(replay[3].role, "user");
+        assert.deepEqual(continued.reasoning, start.reasoning);
+        assert.deepEqual(continued.tools, start.tools);
       }
-      reply = undefined;
-      assert.ok(replayState);
-      assert.equal(requests.length, count + 1);
-      const start = requests.at(-1);
-      const call = content.at(-1);
-      assert.equal(call.name, "codex_sleep");
-      const result = await tool.execute(JSON.parse(call.arguments), { agent, signal: request.signal });
-      assert.equal(result.reason, "elapsed");
-      const continued = await capture(prepared, { ...task, messages: [
-        ...request.messages,
-        { role: "assistant", source: { kind: "model", provider, model: id, replayState }, content },
-        { role: "tool", toolCallId: call.id, source: { kind: "tool", callId: call.id },
-          content: tool.output.render({}, result) },
-        { role: "user", content: [{ type: "text", text: "Also check the result" }] },
-      ] });
-      assert.deepEqual(continued.input.slice(0, start.input.length), start.input);
-      const replay = continued.input.slice(start.input.length);
-      assert.deepEqual(replay.slice(0, 6).map(item => item.type), output.map(item => item.type));
-      assert.equal(replay[0].deadline, output[0].deadline);
-      assert.equal(replay[2].encrypted_content, "opaque");
-      assert.equal(replay[6].type, "function_call_output");
-      assert.equal(replay[6].call_id, replay[5].call_id);
-      assert.equal(replay[7].role, "user");
-      assert.deepEqual(continued.reasoning, start.reasoning);
-      assert.deepEqual(continued.tools, start.tools);
 
       await capture(prepared, { ...request, tools: [
         { ...request.tools[0], name: "clock__curr_time", description: "Return the current UTC time." },
@@ -202,6 +216,10 @@ for (const protocol of ["openai-responses", "openai-completions"]) {
       ] }, true);
       choice = { persistent: false };
       assert.deepEqual(await capture(prepared), { ...initial, service_tier: "ultrafast" });
+    } else {
+      // A previously saved preference must not cross a protocol change.
+      choice = { persistent: true };
+      assert.deepEqual(await capture(prepared), normal);
     }
     restore();
     assert.deepEqual(await capture(prepared), initial);

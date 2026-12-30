@@ -270,7 +270,7 @@ ${css}
     <button id="theme" type="button" aria-pressed="false">浅色主题</button>
   </header>
   <section class="frame" aria-label="模型菜单预览">
-    <p class="note">拖动滑条选择模型原有的推理等级。点击 ∞ 开启持续推理，再点一次恢复原档。闪电独立调速。此页面离线模拟，不会调用模型。</p>
+    <p class="note">拖动滑条选择模型原有的推理等级。点击 ∞ 开启本地持续模式，再点一次恢复原档。闪电独立调速。此页面离线模拟，不会调用模型。</p>
     <div class="mode-select" role="group" aria-label="界面">
       <button id="agent" type="button" aria-pressed="true">Agent</button>
       <button id="bot" type="button" aria-pressed="false">DS Bot</button>
@@ -559,7 +559,7 @@ function render(pct, time) {
   track.setAttribute("aria-valuemax", String(levels.length - 1));
   track.setAttribute("aria-valuenow", String(persistent ? levels.length - 1 : index));
   if (activePointerId === null) preferences.set(keyOfSelection(), { current, index, persistent });
-  var request = persistent ? 'deadline = 24h · clock · 省略 effort' : "effort = " + shown.id;
+  var request = persistent ? 'effort = disabled · 本地时钟与等待' : "effort = " + shown.id;
   var description = document.getElementById("request");
   if (description.textContent !== request) description.textContent = request;
   track.setAttribute("aria-valuetext", shown.name);

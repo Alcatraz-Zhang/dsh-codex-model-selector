@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Codex Model Selector",
-    "description": "Use the same reasoning slider in classic Agent and DS Bot. Click the bolt to change GPT speed. On GPT Responses routes with reasoning controls, use ∞ to toggle Persistent reasoning and let the model wait between checks. Set member speeds in Agent Teams plan review. Availability and pricing depend on the gateway and provider."
+    "description": "Use the same reasoning slider in classic Agent and DS Bot. Click the bolt to change GPT speed. On GPT Responses routes with reasoning controls, use ∞ to toggle local Persistent mode with a UTC clock and interruptible waits. Set member speeds in Agent Teams plan review. Availability and pricing depend on the gateway and provider."
   }
 }

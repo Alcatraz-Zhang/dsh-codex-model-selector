@@ -1,6 +1,6 @@
 # DSH Codex Model Selector
 
-在 DeepSeek Harness 的经典 Agent 和 DS Bot 里使用同一套 Codex 风格的模型选择器。左上角的闪电切换 GPT 请求速度，滑条选择模型原有的推理等级。点滑条旁的 **∞** 开启 Persistent，再点一次恢复之前的等级。
+在 DeepSeek Harness 的经典 Agent 和 DS Bot 里使用同一套 Codex 风格的模型选择器。左上角的闪电切换 GPT 请求速度，滑条选择模型原有的推理等级。点滑条旁的 **∞** 开启本地 Persistent 模式，再点一次恢复之前的等级。
 
 ![经典 Agent 实机界面。左侧浅色、右侧深色，依次展示 Medium、High、Max 和 Persistent。](preview/screenshots/model-selector.png)
 
@@ -16,24 +16,24 @@
 
 点 **∞** 开启 Persistent，深紫色轨道会延伸至最右端，∞ 成为圆形滑块。此时滑条锁定，闪电仍可调速。在原位置再点一次即可恢复之前的推理等级。**Persistent 默认关闭**，按会话、供应商和完整模型 ID 记忆，与速度分开保存。
 
-∞ 仅在有手动推理档的 GPT Responses 路由上显示。Chat Completions 路由保留普通滑条和速度控制。插件只读取 DSH 本地模型目录，不向网关发送探测请求。[OpenAI 公开文档](https://developers.openai.com/api/docs/guides/persistent-reasoning)以 GPT-6.3 Astra 为例。即使能看到 ∞，实际模型或网关也可能不支持这项实验性协议。
-
-**24 小时是持续推理的截止窗口。** 模型可以提前完成，等待工具也会占用这段时间。持续工作可能显著增加用量和费用。插件不自动续期、不重试，也不会自行创建定时任务或后台会话。
+∞ 仅在有手动推理档的 GPT Responses 路由上显示，包括名称含 `gpt` 的第三方网关路由。Chat Completions 保留普通滑条和速度控制。插件只读 DSH 本地模型目录，不发送探测请求。**网关仍须接受 `reasoning.effort = "disabled"` 和工具调用。** 若上游拒绝，DSH 会显示原始错误。插件不会自动降档或重试，点 ∞ 关闭即可恢复。
 
 ### Persistent 如何推进任务
 
-开启 ∞ 后，插件会保留 DSH 的系统指令、Bot 人格、工具可见性和审批规则，并在发往模型的请求中附加[本轮工作指令](lib/persistent-mode.js)。简单问题直接回答。复杂任务先明确完成标准，执行并核验结果，遇到新消息时调整计划，完成、取消、受阻或需要授权时停下。实际执行与验收由模型完成，插件不再额外调用模型做复核。
+开启 ∞ 后，插件参考[开源 Codex 的本地实现](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/core/src/context/world_state/persistent_mode.rs)，在发往模型的请求中附加[本轮工作指令](lib/persistent-mode.js)。简单问题直接回答。复杂任务先明确完成标准，执行并核验结果，遇到新消息时调整计划，完成、取消、受阻或需要授权时停下。模型沿用 DSH 系统指令、Bot 人格、工具可见性和审批规则。插件不额外调用模型验收结果。
 
-一次用户任务可以包含多次模型请求和工具调用。插件优先采用上游返回的 UTC 截止时间，插话和工具续接不会自动刷新预算。**∞ 控制当前轮如何工作**，开关偏好会保留到下次。DSH 的 `/goal` 单独控制是否跨轮继续。插件不会自动创建、暂停或接管已有 Goal。
+**本地运行的是时钟、等待和时间管理。** 推理和工具结果仍会通过所选网关发给模型，持续工作可能显著增加用量和费用。一个用户任务可以包含多次模型请求和工具调用，任务结束后插件不会自动开新一轮。开关偏好会保留。DSH 的 `/goal` 单独控制跨轮执行，插件不会创建、暂停或接管已有 Goal。
+
+**时间预算** 从这轮首次启用 Persistent 的请求算起。DSH 未提供模型时间配置时，本插件参照 [Codex 的长任务测试](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/core/tests/suite/snapshots/all__suite__scenarios__persistent_deadline_refreshes_during_an_unattended_turn.snap) 给出 24 小时预算。仍在运行的任务满 12 小时后，下次模型请求会从当时起刷新一次预算。中间跨过几个周期也只刷新一次。模型可以提前完成。刷新不会发起请求、唤醒空闲会话或重启 DSH，24 小时也不构成总时长或费用上限。
 
 ### 等待和唤醒
 
 例如，开启 ∞ 后可以要求模型「检查这次构建，尚未完成时每隔两分钟再看一次，构建结束或 30 分钟后停止」。何时等待由模型决定。仅开启 ∞ 不会自动轮询。
 
-- **读时间**　Responses 的托管工具 `clock` 由上游执行。插件在同一轮请求之间保留服务端返回的时钟和截止时间记录。
+- **读时间**　DSH 的 `codex_curr_time({})` 返回本机 UTC 时间。插件也会在本轮请求中随消息附上时间提醒，无需为提醒额外调用模型。
 - **等任务**　DSH 已有 `wait_agent`（10 秒至 1 小时）和 `job_output`，分别适合等收件箱消息和已有后台任务。DS Bot 可能隐藏 `wait_agent`。插件保持宿主的工具权限。
 - **定时暂停**　参考 Codex 的 `clock.sleep`，插件只给开启 Persistent 的会话注册本地工具 `codex_sleep`。单次 `duration_ms` 为 1 至 43,200,000 毫秒，最长 12 小时。到时返回实际等待时长和结束原因，由 DSH 接续当前轮。暂停本身不调用模型，恢复检查会消耗用量。
-- **时间预算**　收到 `reasoning_deadline` 前，插件从本轮首次持续请求起按 24 小时估算。此后以服务端返回的截止时间为准。预计无法在截止前结束的本地等待会直接返回工具错误。用户在对话中另设的更短期限由模型遵守。
+- **等待限制**　等待占用本轮预算，预计无法在当前截止时间前结束的等待会返回工具错误。用户另设的更短期限、按时收尾和检查结果由模型负责。插件不会强行终止其他工具或正在生成的回答。
 - **提前结束**　插入当前轮的新输入会唤醒等待，排队到下一轮的消息保留在队列中。关掉 ∞ 会结束当前等待，点「停止生成」会取消本轮。关闭进程或卸载插件后，计时器不会在后台继续运行。
 
 只有本插件的 `codex_sleep` 正在等待时，滑条才显示月牙和 **Resting** 倒计时。这里显示的是本次等待的剩余时间。可在[离线预览](preview/panel.html)里打开 ∞，点「模拟等待 15 秒」和「模拟唤醒」体验。
@@ -42,25 +42,26 @@
 | --- | --- |
 | ![经典 Agent 等待中，14 秒后唤醒](preview/screenshots/rest-agent.png) | ![DS Bot 等待中，4 秒后唤醒](preview/screenshots/rest-bot.png) |
 
-在 DSH 的程序化工具模式或 DS Bot 的 Code Mode 下，模型可能要通过 `run_code` 调用 `tools.codex_sleep`。实际等待时间仍受宿主的工具策略、脚本时限和会话生命周期约束。DS Bot 可能在插话时先返回脚本运行状态，再发送脚本完成通知，产生额外模型调用。插件会在相应工具可见时提示模型用 `wait_for_script` 跟进同一脚本。
+在 DSH 的程序化工具模式或 DS Bot 的 Code Mode 下，模型可能要通过 `run_code` 调用 `tools.codex_curr_time` 或 `tools.codex_sleep`。实际等待时间仍受宿主的工具策略、脚本时限和会话生命周期约束。DS Bot 可能在插话时先返回脚本运行状态，再发送脚本完成通知，产生额外模型调用。插件会在相应工具可见时提示模型用 `wait_for_script` 跟进同一脚本。
 
 <details>
 <summary>Persistent 会给网关发送什么？</summary>
 
-以下只列出持续推理需要的字段。保留原请求中的其他工具和独立速度设置，省略固定的 `reasoning.effort` 和 `reasoning_effort`。`deadline` 目前只接受 `"24h"`。
+启用 ∞ 时，常规 Responses 请求的推理参数如下。其他推理字段、已有工具和独立的速度设置会保留。
 
 ```json
 {
-  "reasoning": { "experimental": { "persistent": { "deadline": "24h" } } },
-  "tools": [{ "type": "clock" }]
+  "reasoning": { "effort": "disabled" }
 }
 ```
 
-DSH 常用的无状态请求还会在 `input` 中增加一条 `developer` 消息。使用会话或已存储响应续接时，指令附在本次 `instructions` 里。插件不改写 DSH 会话记录，关闭 ∞ 后下一次请求不再附加。完整实现见[请求适配](lib/bridge.js)、[时间与工作指令](lib/persistent-mode.js)、[时钟记录](lib/reasoning.js)和[本地等待](lib/sleep.js)。
+`disabled` 是开源 Codex 对 Persistent 的[请求映射](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/protocol/src/openai_models/reasoning_effort.rs#L36-L37)。本插件停止发送 `reasoning.experimental.persistent` 和托管 `clock`。仅当模型元数据明确启用 Responses Lite 时，才另外写入 `reasoning.context = "all_turns"` 和 `parallel_tool_calls = false`。普通 GPT 路由不会因模型名而自动启用 Lite。
+
+DSH 常用的无状态请求会在 `input` 中附加本轮工作指令、UTC 截止时间和当前时间提醒。使用会话或已存储响应续接时，指令附在本次 `instructions` 中。插件不改写 DSH 会话记录，关闭 ∞ 后下一次请求不再附加。详见[请求适配](lib/bridge.js)、[时间与工作指令](lib/persistent-mode.js)、[参数映射](lib/reasoning.js)和[本地时钟与等待](lib/sleep.js)。
 
 </details>
 
-**同类插件**　原滑条 2.0.8 的 ∞ 保留已有推理档位，可选插入 `/goal`。本插件的 ∞ 向上游请求托管持续推理。建议同一路由只开一种持续模式。`dsh-responses-persistent` 0.4.4 会替换推理参数并移除托管时钟。检测到它的两个已知本地时钟声明同时生效时，插件会在发送前提示冲突。详见[两个上游、市场项目对照与组合建议](docs/persistent-compatibility.md)。
+**同类插件**　原滑条 2.0.8 的 ∞ 保留已有推理档位，可选插入 `/goal`。本插件的 ∞ 采用本地时钟和请求指令，功能与 `dsh-responses-persistent` 有重叠。建议同一路由只开一种持续模式。检测到该插件 0.4.4 的两个已知时钟声明同时生效时，选择器会在发送前提示冲突。详见[源码对照、适配边界和组合建议](docs/persistent-compatibility.md)。
 
 ### GPT 速度
 
@@ -112,7 +113,7 @@ Ultrafast 再点一次回到 Standard，清除当前组合的速度设置。DSH 
 
 ## 安装
 
-`1.3.0` 新增 Persistent、可中断的等待工具、统一的 DS Bot 详情卡片和 DSH 0.4 适配。升级只需更新本插件，原有速度偏好和外观设置沿用。要试用还未同步到 npm 的版本，可直接使用本地安装包。
+`1.4.0` 将 ∞ 改为本地 Persistent 模式。升级自 `1.3.0` 会沿用开关、原始推理档、速度偏好和外观设置，已开启 ∞ 的路由也会使用新协议。使用尚未发布的版本时，请按下文的本地安装方式安装。
 
 已通过 npm 安装的用户，在「已安装插件 → Codex 模型选择器 → 版本」点击「重新检查」，选择新版本并点击「更新」，按提示重启 DSH。从 Git 分支切换到 npm 时，先卸载分支版选择器，再用下方包名安装。
 
@@ -141,7 +142,7 @@ dsh plugin --profile web add dsh-codex-model-selector
 在桌面版中解压 ZIP，在「添加插件」中填入包含 `package.json` 的插件目录绝对路径。DSH Web 可以直接安装本地 npm 压缩包。将下面的路径换成实际下载位置。
 
 ```sh
-dsh plugin --profile web add /path/to/dsh-codex-model-selector-1.3.0.tgz
+dsh plugin --profile web add /path/to/dsh-codex-model-selector-1.4.0.tgz
 ```
 
 要试用独立分支上的代码，在「添加插件」中粘贴以下完整地址，保留 `#` 后的分支名。
@@ -163,7 +164,7 @@ github:Alcatraz-Zhang/dsh-codex-model-selector#feature/codex-model-selector
 | 命令 | 用途 |
 | --- | --- |
 | `npm test` | 运行客户端、宿主存储、请求、等待与取消测试，不访问供应商 |
-| `npm run test:dsh -- /path/to/host` | 加载指定项目的 DSH 工具库、适配器和 pi-ai，离线验证流式工具续接、插话、时钟回放、冲突保护、两种协议的实际序列化和错误传递。需要 Node.js 22.14 或更新版本。 |
+| `npm run test:dsh -- /path/to/host` | 加载指定项目的 DSH 工具库、适配器和 pi-ai，离线验证流式工具续接、插话、本地时钟、冲突保护、两种协议的实际序列化和错误传递。需要 Node.js 22.14 或更新版本。 |
 | `npm run preview` | 生成可直接用浏览器打开的 `preview/panel.html`，模拟速度参数和模型切换 |
 | `pwsh -NoProfile -File test/install-upgrade.ps1` | 在临时 profile 验证安装、跨目录升级和卸载 |
 | `npm run pack` | 在 Windows PowerShell 中生成 `dist/` 下的安装包 |
@@ -174,7 +175,7 @@ github:Alcatraz-Zhang/dsh-codex-model-selector#feature/codex-model-selector
 
 [请求适配](lib/bridge.js)依赖 DSH 的 pi-ai 适配器内部方法 `streamWithSnapshot`，在单次对话请求的 `onPayload` 中写入顶层参数。标题等标记了其他用途的请求不受影响。若没有可用的 pi-ai 适配器，保存加速设置会显示错误。DSH 更新内部接口后可能需要适配。
 
-[推理适配](lib/reasoning.js)用当前请求的模型快照核对 Responses 路由。在 `store: false` 下请求加密推理记录，并借助 `onProviderStreamEvent` 补回同一轮工具调用间的计时事件。只在内存中按本轮 `AbortSignal` 和路由关联这些事件，不写入本地偏好表。重启、历史压缩或网关丢弃原始事件都可能影响续接。如果同名路由改了协议或不再提供推理档，插件会暂停不兼容的选择。
+[推理适配](lib/reasoning.js)用当前模型快照核对 Responses 路由。无状态请求保留加密推理记录，按本轮 `AbortSignal` 与路由关联本地预算。通过输入前缀摘要确定先前的指令和时间提醒应放回哪里，避免插话时移动原有消息。历史压缩后沿用当前预算，按新上下文重建提示。插件不保存第二份聊天记录。路由改了协议或不再提供推理档时，插件会暂停不兼容的选择。
 
 等待状态通过 DSH 已认证的本地连接按会话和路由推送，只包含剩余毫秒数。前台控件在 ∞ 生效时订阅，倒计时由客户端绘制，无需轮询模型。连接不支持流式响应时，倒计时可能不显示，不影响工具执行。
 
@@ -187,8 +188,8 @@ Agent Teams 在批准计划时才创建成员会话。本插件在计划审查�
 ### 协议与交互参考
 
 - [Codex 模型与推理等级](https://learn.chatgpt.com/docs/models) 和 [Persistent 模式交互](https://learn.chatgpt.com/docs/long-running-work)
-- [Responses 持续推理及截止时间续接](https://developers.openai.com/api/docs/guides/persistent-reasoning) 和 [Codex 本地 sleep 工具](https://github.com/openai/codex/blob/main/codex-rs/core/src/tools/handlers/sleep.rs)
-- [Codex 持续模式指令的启停](https://github.com/openai/codex/blob/main/codex-rs/core/src/context/world_state/persistent_mode.rs) 和 [公开提示模板](https://github.com/openai/codex/blob/main/codex-rs/prompts/templates/persistent_mode.md)。本插件采用自行编写的 DSH 专用指令。
+- [Codex 的请求参数](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/core/src/client.rs#L1361-L1380)、[时间预算更新](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/core/src/session/time_reminder.rs#L424-L448)、[本地时钟](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/core/src/tools/handlers/current_time.rs)和[等待工具](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/core/src/tools/handlers/sleep.rs)
+- [Codex 持续模式指令的启停](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/core/src/context/world_state/persistent_mode.rs) 和 [公开提示模板](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/prompts/templates/persistent_mode.md)。本插件采用自行编写的 DSH 专用指令。
 - [DSH 原生等待工具](https://github.com/deepseek-ai/deepseek-harness/blob/main/packages/subagent/tool-subagent-control/src/wait-agent.ts) 和 [智能体团队协作](https://github.com/deepseek-ai/deepseek-harness/blob/main/packages/team/tool-agent-team/src/index.ts)
 
 ## 来源与许可证

@@ -2665,6 +2665,7 @@ section("Persistent 覆盖原生档位，Agent 和 Bot 共用推理滑条");
   eq(mode(), "off", "普通档位的 ∞ 独立在滑条旁");
   ok(hasModes(), "能切换推理模式的模型使用细轨道和圆形旋钮");
   eq(c.react.find("persistent").getAttribute("aria-pressed"), "false", "独立 ∞ 按钮初始为关闭状态");
+  ok(c.react.find("persistent").getAttribute("aria-label").includes("本地持续模式"), "∞ 说明本地模式，不承诺托管时长");
   await press("End");
   eq(track(c.react).getAttribute("aria-valuetext"), "Max", "End 选中原生最高档");
   eq(mode(), "off", "拖到最高档仍保留两个独立圆钮");
