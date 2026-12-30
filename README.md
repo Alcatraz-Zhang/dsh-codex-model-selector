@@ -6,7 +6,7 @@
 
 截图里的速度与推理等级可以自由组合。下载 [交互预览](preview/panel.html) 后用浏览器打开，可离线切换两种界面和深浅色主题，试用不同模型的刻度。预览不会连接模型或产生费用。
 
-[安装](#安装) · [DS Bot](#ds-bot-详情面板) · [Agent Teams](#agent-teams-计划审查) · [开发与验证](#开发与验证) · [MIT 许可证](LICENSE)
+[安装](#安装) · [DS Bot](#ds-bot-详情面板) · [Agent Teams](#agent-teams-计划审查) · [同类插件与兼容性](docs/persistent-compatibility.md) · [开发与验证](#开发与验证) · [MIT 许可证](LICENSE)
 
 ## 使用
 
@@ -20,6 +20,12 @@
 
 **24 小时是持续推理的截止窗口。** 模型可以提前完成，等待工具也会占用这段时间。持续工作可能显著增加用量和费用。插件不自动续期、不重试，也不会自行创建定时任务或后台会话。
 
+### Persistent 如何推进任务
+
+开启 ∞ 后，插件会保留 DSH 的系统指令、Bot 人格、工具可见性和审批规则，并在发往模型的请求中附加[本轮工作指令](lib/persistent-mode.js)。简单问题直接回答。复杂任务先明确完成标准，执行并核验结果，遇到新消息时调整计划，完成、取消、受阻或需要授权时停下。实际执行与验收由模型完成，插件不再额外调用模型做复核。
+
+一次用户任务可以包含多次模型请求和工具调用。插件优先采用上游返回的 UTC 截止时间，插话和工具续接不会自动刷新预算。**∞ 控制当前轮如何工作**，开关偏好会保留到下次。DSH 的 `/goal` 单独控制是否跨轮继续。插件不会自动创建、暂停或接管已有 Goal。
+
 ### 等待和唤醒
 
 例如，开启 ∞ 后可以要求模型「检查这次构建，尚未完成时每隔两分钟再看一次，构建结束或 30 分钟后停止」。何时等待由模型决定。仅开启 ∞ 不会自动轮询。
@@ -27,9 +33,16 @@
 - **读时间**　Responses 的托管工具 `clock` 由上游执行。插件在同一轮请求之间保留服务端返回的时钟和截止时间记录。
 - **等任务**　DSH 已有 `wait_agent`（10 秒至 1 小时）和 `job_output`，分别适合等收件箱消息和已有后台任务。DS Bot 可能隐藏 `wait_agent`。插件保持宿主的工具权限。
 - **定时暂停**　参考 Codex 的 `clock.sleep`，插件只给开启 Persistent 的会话注册本地工具 `codex_sleep`。单次 `duration_ms` 为 1 至 43,200,000 毫秒，最长 12 小时。到时返回实际等待时长和结束原因，由 DSH 接续当前轮。暂停本身不调用模型，恢复检查会消耗用量。
+- **时间预算**　收到 `reasoning_deadline` 前，插件从本轮首次持续请求起按 24 小时估算。此后以服务端返回的截止时间为准。预计无法在截止前结束的本地等待会直接返回工具错误。用户在对话中另设的更短期限由模型遵守。
 - **提前结束**　插入当前轮的新输入会唤醒等待，排队到下一轮的消息保留在队列中。关掉 ∞ 会结束当前等待，点「停止生成」会取消本轮。关闭进程或卸载插件后，计时器不会在后台继续运行。
 
-在 DSH 的程序化工具模式或 DS Bot 的 Code Mode 下，模型可能要通过 `run_code` 调用 `tools.codex_sleep`。实际等待时间仍受宿主的工具策略、脚本时限和会话生命周期约束。宿主可能先返回脚本的运行状态。工具名称和进度显示由 DSH 或 DS Bot 决定。
+只有本插件的 `codex_sleep` 正在等待时，滑条才显示月牙和 **Resting** 倒计时。这里显示的是本次等待的剩余时间。可在[离线预览](preview/panel.html)里打开 ∞，点「模拟等待 15 秒」和「模拟唤醒」体验。
+
+| 经典 Agent | DS Bot |
+| --- | --- |
+| ![经典 Agent 等待中，14 秒后唤醒](preview/screenshots/rest-agent.png) | ![DS Bot 等待中，4 秒后唤醒](preview/screenshots/rest-bot.png) |
+
+在 DSH 的程序化工具模式或 DS Bot 的 Code Mode 下，模型可能要通过 `run_code` 调用 `tools.codex_sleep`。实际等待时间仍受宿主的工具策略、脚本时限和会话生命周期约束。DS Bot 可能在插话时先返回脚本运行状态，再发送脚本完成通知，产生额外模型调用。插件会在相应工具可见时提示模型用 `wait_for_script` 跟进同一脚本。
 
 <details>
 <summary>Persistent 会给网关发送什么？</summary>
@@ -43,9 +56,11 @@
 }
 ```
 
-本地等待由 DSH 的工具注册表提供，遵循宿主的可见性和执行规则。实现见 [持续推理与时钟记录](lib/reasoning.js)、[单次请求处理](lib/bridge.js) 和 [可中断的本地等待](lib/sleep.js)。
+DSH 常用的无状态请求还会在 `input` 中增加一条 `developer` 消息。使用会话或已存储响应续接时，指令附在本次 `instructions` 里。插件不改写 DSH 会话记录，关闭 ∞ 后下一次请求不再附加。完整实现见[请求适配](lib/bridge.js)、[时间与工作指令](lib/persistent-mode.js)、[时钟记录](lib/reasoning.js)和[本地等待](lib/sleep.js)。
 
 </details>
+
+**同类插件**　原滑条 2.0.8 的 ∞ 保留已有推理档位，可选插入 `/goal`。本插件的 ∞ 向上游请求托管持续推理。建议同一路由只开一种持续模式。`dsh-responses-persistent` 0.4.4 会替换推理参数并移除托管时钟。检测到它的两个已知本地时钟声明同时生效时，插件会在发送前提示冲突。详见[两个上游、市场项目对照与组合建议](docs/persistent-compatibility.md)。
 
 ### GPT 速度
 
@@ -148,7 +163,7 @@ github:Alcatraz-Zhang/dsh-codex-model-selector#feature/codex-model-selector
 | 命令 | 用途 |
 | --- | --- |
 | `npm test` | 运行客户端、宿主存储、请求、等待与取消测试，不访问供应商 |
-| `npm run test:dsh -- /path/to/host` | 加载指定项目的 DSH 工具库、适配器和 pi-ai，验证等待工具的输入输出、两种协议的实际序列化和错误传递。需要 Node.js 22.14 或更新版本。 |
+| `npm run test:dsh -- /path/to/host` | 加载指定项目的 DSH 工具库、适配器和 pi-ai，离线验证流式工具续接、插话、时钟回放、冲突保护、两种协议的实际序列化和错误传递。需要 Node.js 22.14 或更新版本。 |
 | `npm run preview` | 生成可直接用浏览器打开的 `preview/panel.html`，模拟速度参数和模型切换 |
 | `pwsh -NoProfile -File test/install-upgrade.ps1` | 在临时 profile 验证安装、跨目录升级和卸载 |
 | `npm run pack` | 在 Windows PowerShell 中生成 `dist/` 下的安装包 |
@@ -161,6 +176,8 @@ github:Alcatraz-Zhang/dsh-codex-model-selector#feature/codex-model-selector
 
 [推理适配](lib/reasoning.js)用当前请求的模型快照核对 Responses 路由。在 `store: false` 下请求加密推理记录，并借助 `onProviderStreamEvent` 补回同一轮工具调用间的计时事件。只在内存中按本轮 `AbortSignal` 和路由关联这些事件，不写入本地偏好表。重启、历史压缩或网关丢弃原始事件都可能影响续接。如果同名路由改了协议或不再提供推理档，插件会暂停不兼容的选择。
 
+等待状态通过 DSH 已认证的本地连接按会话和路由推送，只包含剩余毫秒数。前台控件在 ∞ 生效时订阅，倒计时由客户端绘制，无需轮询模型。连接不支持流式响应时，倒计时可能不显示，不影响工具执行。
+
 DS Bot 通过 DSH 的 `shell.overlay` 提供当前 Bot 与模型目录。本插件复用同一个滑条组件，普通档位通过 Bot 的 `updateBot` 保存。DS Bot 会将请求中的会话 ID 改写为缓存键。插件通过本次请求的 `AbortSignal` 找回原会话 ID，使共享缓存的会话仍能分别记住速度与模式。原始 ID 不会被本插件写入上游请求。
 
 Agent Teams 在批准计划时才创建成员会话。本插件在计划审查页挂载 DSH 原生 `Menu`，单独保存速度。派发任务时，宿主从 DSH 的子会话记录读取队长和 `agent-teams:<团队 ID>:<成员名>`，按实际模型匹配速度。若 Agent Teams 更改界面结构或成员标识格式，可能需要更新适配。
@@ -171,6 +188,7 @@ Agent Teams 在批准计划时才创建成员会话。本插件在计划审查�
 
 - [Codex 模型与推理等级](https://learn.chatgpt.com/docs/models) 和 [Persistent 模式交互](https://learn.chatgpt.com/docs/long-running-work)
 - [Responses 持续推理及截止时间续接](https://developers.openai.com/api/docs/guides/persistent-reasoning) 和 [Codex 本地 sleep 工具](https://github.com/openai/codex/blob/main/codex-rs/core/src/tools/handlers/sleep.rs)
+- [Codex 持续模式指令的启停](https://github.com/openai/codex/blob/main/codex-rs/core/src/context/world_state/persistent_mode.rs) 和 [公开提示模板](https://github.com/openai/codex/blob/main/codex-rs/prompts/templates/persistent_mode.md)。本插件采用自行编写的 DSH 专用指令。
 - [DSH 原生等待工具](https://github.com/deepseek-ai/deepseek-harness/blob/main/packages/subagent/tool-subagent-control/src/wait-agent.ts) 和 [智能体团队协作](https://github.com/deepseek-ai/deepseek-harness/blob/main/packages/team/tool-agent-team/src/index.ts)
 
 ## 来源与许可证

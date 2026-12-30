@@ -32,8 +32,8 @@ h1{margin:0;font-size:clamp(23px,5vw,32px);letter-spacing:-.04em;line-height:1.2
 .mock-triggerEffort{color:var(--dsw-alias-label-caption);font-weight:500}
 .controls{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:18px 0 0}
 .controls select{max-width:100%}
-.controls select,.page-head button,.back-to-slider{font:inherit;font-size:13px;padding:6px 10px;border-radius:8px;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-3);color:inherit;cursor:pointer}
-.page-head button:hover,.back-to-slider:hover{background:var(--dsw-alias-interactive-bg-hover)}
+.controls select,.controls button,.page-head button,.back-to-slider{font:inherit;font-size:13px;padding:6px 10px;border-radius:8px;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-3);color:inherit;cursor:pointer}
+.page-head button:hover,.controls button:hover,.back-to-slider:hover{background:var(--dsw-alias-interactive-bg-hover)}
 /* ── 以下是**从 lib/client.js 抽取的真 CSS** ── */
 [role="menu"]:has(.cms-speed) > button[role="menuitem"]:first-of-type{margin-left:32px;min-width:0;width:calc(100% - 32px)}
 .cms-speed{position:absolute;top:5px;left:4px;display:grid;place-items:center;width:32px;height:32px;padding:0;border:0;border-radius:var(--dsw-radius-md,10px);background:transparent;color:var(--cms-effort-color,var(--dsw-alias-state-business-primary,#4d93f8));cursor:pointer;touch-action:manipulation}
@@ -152,6 +152,9 @@ body[data-ds-dark-theme] .ces-inline[data-ces-modes] .cms-persistent[aria-presse
 .ces-inline[data-ces-modes] .ces-energy{background-image:linear-gradient(102deg,#386fff,#918bff 35%,#ad72ff 62%,#682ee0 93%)}
 .ces-inline[data-persistent=on] .ces-energy{background-image:linear-gradient(109deg,#61519d,#875aba 33%,#381959 69%,#43227c)}
 .ces-inline[data-persistent=on] .ces-visuals{clip-path:inset(0 14px 0 0)}
+.ces-inline:has(.cms-rest) .ces-visuals{filter:brightness(.68)}
+.cms-rest{grid-area:1/1;position:relative;display:flex;align-items:center;justify-content:center;gap:5px;min-width:0;margin:2px 0 0 8px;color:white;font-size:12px;line-height:1.25;font-weight:500;pointer-events:none;white-space:nowrap;font-variant-numeric:tabular-nums;text-shadow:0 1px 2px #24144399}
+.cms-rest>svg{flex-shrink:0}
 .ces-inline[data-ces-modes] .ces-energy__sweep{opacity:.28}
 .ces-inline[data-ces-modes][data-shape=dot] .ces-star__dot{background:currentColor;color:rgb(255 255 255 / 86%);box-shadow:var(--ces-speck) 0 -.5px currentColor;scale:.9}
 .ces-inline[data-persistent=on][data-shape=dot] .ces-star__dot{color:rgb(247 240 255 / 54%)}
@@ -232,6 +235,7 @@ body[data-ds-dark-theme] .ces-inline[data-ces-modes] .cms-persistent[aria-presse
         <option value="5">五档 · Minimal 至 XHigh</option>
         <option value="6">六档 · Off 至 Max</option>
       </select>
+      <button id="simulate-rest" type="button" hidden>模拟等待 15 秒</button>
     </div>
   </section>
   <div class="embedded-settings" id="settings"></div>
@@ -259,6 +263,13 @@ function nextSpeed(mode) {
 
 function persistentLabel(on) {
       return on ? "关闭 Persistent，恢复之前的推理等级" : "Persistent · 持续推理，最长 24 小时，可能增加费用";
+    }
+
+function restTime(ms) {
+      var seconds = Math.max(0, Math.ceil(ms / 1000));
+      var pad = n => String(n).padStart(2, "0");
+      return (seconds >= 3600 ? Math.floor(seconds / 3600) + ":" : "")
+        + pad(Math.floor(seconds / 60) % 60) + ":" + pad(seconds % 60);
     }
 
 function clamp01(value) {
@@ -1039,6 +1050,7 @@ var settingsCache = null;
 var settingsUiState = {"installed":false,"panel":null,"longPressTimer":null,"longPressOrigin":null,"anchorEl":null,"cacheListenerInstalled":false};
 var SPEEDS = ["standard","fast","ultrafast"];
 var INFINITY_PATH = "M12 12C9.9 9.1 8.5 7.3 6 7.3a4.7 4.7 0 1 0 0 9.4c2.5 0 3.9-1.8 6-4.7s3.5-4.7 6-4.7a4.7 4.7 0 1 1 0 9.4c-2.5 0-3.9-1.8-6-4.7Z";
+var MOON_PATH = "M20.4 14.4A9 9 0 0 1 9.6 3.6a8.8 8.8 0 1 0 10.8 10.8Z";
 var traceBuf = [];
 var MOTION = {"K":20,"A":120,"k":40,"amax":240,"vmax":6,"epsX":0.0015,"epsV":0.02};
 var MOTION_REDUCED = {"K":40,"A":300,"k":40,"amax":200,"vmax":7,"epsX":0.0015,"epsV":0.02};
@@ -1184,6 +1196,32 @@ reset.addEventListener("click", function () {
 });
 var valueSpan = document.getElementById("effortValue");
 var seatEffortSpan = document.getElementById("seatEffort");
+var simulate = document.getElementById("simulate-rest");
+var badge = document.createElement("span");
+badge.className = "cms-rest";
+badge.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="' + MOON_PATH + '"/></svg>Resting <span></span>';
+var countdown;
+function endSimulation() {
+  clearInterval(countdown);
+  badge.remove();
+  simulate.textContent = "模拟等待 15 秒";
+}
+simulate.addEventListener("click", function () {
+  if (badge.isConnected) {
+    endSimulation();
+  } else if (persistent) {
+    var until = Date.now() + 15000;
+    simulate.textContent = "模拟唤醒";
+    host.appendChild(badge);
+    badge.lastElementChild.textContent = restTime(15000);
+    countdown = setInterval(function () {
+      var remaining = until - Date.now();
+      if (remaining > 0) badge.lastElementChild.textContent = restTime(remaining);
+      else { endSimulation(); render(); }
+    }, 1000);
+  }
+  render();
+});
 
 /* 星空（所有出现粒子的档位共用）：外层是整轨宽度的轨道（自己在横穿），内层圆点带亮度。 */
 var starDefs = PARTICLES.map(function (p, i) {
@@ -1260,7 +1298,7 @@ function render(pct, time) {
   row.style.boxShadow = !canPersist() && strength > 0 ? "inset 0 0 0 1px rgba(" + colors.glow + "," + (0.16 + 0.34 * strength).toFixed(2) + ")" : "";
   setEffortText(valueSpan, shown.name, activePointerId !== null);
   valueSpan.style.color = colors.text;
-  setEffortText(seatEffortSpan, shown.name, activePointerId !== null);
+  setEffortText(seatEffortSpan, badge.isConnected ? "Resting" : shown.name, activePointerId !== null);
   seatEffortSpan.style.color = valueSpan.style.color;
   document.getElementById("seat").style.boxShadow = strength > 0 && readSettings().composerBar
     ? seatRingShadow(strength, colors.text || "rgb(168,85,247)") : "";
@@ -1424,6 +1462,8 @@ track.addEventListener("keydown", function (event) {
 
 function syncMode() {
   if (!canPersist()) persistent = false;
+  endSimulation();
+  simulate.hidden = !persistent;
   host.toggleAttribute("data-ces-modes", canPersist());
   if (canPersist()) {
     host.dataset.persistent = persistent ? "on" : "off";

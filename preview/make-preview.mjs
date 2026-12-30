@@ -61,7 +61,7 @@ function extractConstants(text, names) {
 }
 
 const { fns, particles } = extractFunctions([
-  "speedIcon", "speedLabel", "nextSpeed", "persistentLabel",
+  "speedIcon", "speedLabel", "nextSpeed", "persistentLabel", "restTime",
   "clamp01",
   "pctFromIndex",
   "indexFromPct",
@@ -145,6 +145,7 @@ const constantNames = [
   "settingsUiState",
   "SPEEDS",
   "INFINITY_PATH",
+  "MOON_PATH",
   "traceBuf",
   "MOTION",
   "MOTION_REDUCED",
@@ -235,8 +236,8 @@ h1{margin:0;font-size:clamp(23px,5vw,32px);letter-spacing:-.04em;line-height:1.2
 .mock-triggerEffort{color:var(--dsw-alias-label-caption);font-weight:500}
 .controls{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:18px 0 0}
 .controls select{max-width:100%}
-.controls select,.page-head button,.back-to-slider{font:inherit;font-size:13px;padding:6px 10px;border-radius:8px;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-3);color:inherit;cursor:pointer}
-.page-head button:hover,.back-to-slider:hover{background:var(--dsw-alias-interactive-bg-hover)}
+.controls select,.controls button,.page-head button,.back-to-slider{font:inherit;font-size:13px;padding:6px 10px;border-radius:8px;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-3);color:inherit;cursor:pointer}
+.page-head button:hover,.controls button:hover,.back-to-slider:hover{background:var(--dsw-alias-interactive-bg-hover)}
 /* ── 以下是**从 lib/client.js 抽取的真 CSS** ── */
 ${css}
 .controls{justify-content:center}
@@ -315,6 +316,7 @@ ${css}
         <option value="5">五档 · Minimal 至 XHigh</option>
         <option value="6">六档 · Off 至 Max</option>
       </select>
+      <button id="simulate-rest" type="button" hidden>模拟等待 15 秒</button>
     </div>
   </section>
   <div class="embedded-settings" id="settings"></div>
@@ -448,6 +450,32 @@ reset.addEventListener("click", function () {
 });
 var valueSpan = document.getElementById("effortValue");
 var seatEffortSpan = document.getElementById("seatEffort");
+var simulate = document.getElementById("simulate-rest");
+var badge = document.createElement("span");
+badge.className = "cms-rest";
+badge.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="' + MOON_PATH + '"/></svg>Resting <span></span>';
+var countdown;
+function endSimulation() {
+  clearInterval(countdown);
+  badge.remove();
+  simulate.textContent = "模拟等待 15 秒";
+}
+simulate.addEventListener("click", function () {
+  if (badge.isConnected) {
+    endSimulation();
+  } else if (persistent) {
+    var until = Date.now() + 15000;
+    simulate.textContent = "模拟唤醒";
+    host.appendChild(badge);
+    badge.lastElementChild.textContent = restTime(15000);
+    countdown = setInterval(function () {
+      var remaining = until - Date.now();
+      if (remaining > 0) badge.lastElementChild.textContent = restTime(remaining);
+      else { endSimulation(); render(); }
+    }, 1000);
+  }
+  render();
+});
 
 /* 星空（所有出现粒子的档位共用）：外层是整轨宽度的轨道（自己在横穿），内层圆点带亮度。 */
 var starDefs = PARTICLES.map(function (p, i) {
@@ -524,7 +552,7 @@ function render(pct, time) {
   row.style.boxShadow = !canPersist() && strength > 0 ? "inset 0 0 0 1px rgba(" + colors.glow + "," + (0.16 + 0.34 * strength).toFixed(2) + ")" : "";
   setEffortText(valueSpan, shown.name, activePointerId !== null);
   valueSpan.style.color = colors.text;
-  setEffortText(seatEffortSpan, shown.name, activePointerId !== null);
+  setEffortText(seatEffortSpan, badge.isConnected ? "Resting" : shown.name, activePointerId !== null);
   seatEffortSpan.style.color = valueSpan.style.color;
   document.getElementById("seat").style.boxShadow = strength > 0 && readSettings().composerBar
     ? seatRingShadow(strength, colors.text || "rgb(168,85,247)") : "";
@@ -688,6 +716,8 @@ track.addEventListener("keydown", function (event) {
 
 function syncMode() {
   if (!canPersist()) persistent = false;
+  endSimulation();
+  simulate.hidden = !persistent;
   host.toggleAttribute("data-ces-modes", canPersist());
   if (canPersist()) {
     host.dataset.persistent = persistent ? "on" : "off";

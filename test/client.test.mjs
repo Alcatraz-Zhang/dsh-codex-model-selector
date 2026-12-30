@@ -2731,6 +2731,60 @@ section("Persistent 覆盖原生档位，Agent 和 Bot 共用推理滑条");
   c.react.unmount();
 }
 
+section("Resting 只显示正在执行的本地等待，结束订阅不影响会话");
+{
+  const c = await setup();
+  c.document.baseURI = "https://dsh.local/base/";
+  Object.assign(c.bundle.window, { AbortController, TextDecoder });
+  let watch, signal, subscriptions = 0;
+  c.bundle.window.__DSH_TRANSPORT__ = { async fetch(url, init) {
+    const data = JSON.parse(init.body);
+    if (url.endsWith("/reasoning")) return Response.json({ persistent: data.persistent ?? true, canPersist: true });
+    if (!url.endsWith("/rest")) throw new Error(url);
+    subscriptions++;
+    eq(Object.keys(data).sort().join(), "model,provider,sessionId", "订阅只发送会话路由");
+    signal = init.signal;
+    return new Response(new ReadableStream({ start(controller) {
+      watch = text => controller.enqueue(new TextEncoder().encode(text));
+      signal.addEventListener("abort", () => controller.close());
+    } }));
+  } };
+  c.host.store.set(snapshotFor({ ...DEFAULT_MODEL, id: "test/gpt-6.3" }, "high"));
+  await settle(24);
+  eq(subscriptions, 1, "当前窗口有一个本地状态订阅");
+  c.menu.seat.setAttribute("title", "Test · High");
+  watch('{"waitMs":0}\n{"wait');
+  await settle(24);
+  eq(c.react.find("rest"), null, "收到半行数据不误报等待");
+  watch('Ms":3723000}\n');
+  await settle(24);
+  ok(!!c.react.find("rest"), "收到本地计时后显示月牙与倒计时");
+  eq(c.react.find("rest")?.getAttribute("role"), "status", "等待状态可访问");
+  eq(c.menu.seat.getAttribute("title"), "Test · Resting", "收起的模型席显示等待状态");
+  eq(track(c.react).getAttribute("aria-valuetext"), "Persistent", "等待不改变已经选择的模式");
+  watch('{"waitMs":0}\n');
+  await settle(24);
+  eq(c.react.find("rest"), null, "等待结束移除倒计时");
+  eq(c.menu.seat.getAttribute("title"), "Test · Persistent", "模型席恢复模式名称");
+  watch('{"waitMs":42000}\n');
+  await settle(24);
+  c.document.hidden = true;
+  c.document.dispatch("visibilitychange", {});
+  await settle(24);
+  ok(signal.aborted && !c.react.find("rest"), "后台窗口释放连接");
+  c.document.hidden = false;
+  c.document.dispatch("visibilitychange", {});
+  await settle(24);
+  eq(subscriptions, 2, "回到前台重新订阅一次");
+  watch('{"waitMs":9000}\n');
+  await settle(24);
+  c.react.find("persistent").fire("onClick", {});
+  await settle(24);
+  ok(signal.aborted && !c.react.find("rest"), "关闭模式取消订阅并还原滑条");
+  eq(c.host.selects.length, 0, "订阅及唤醒都不提交原生推理档位");
+  c.react.unmount();
+}
+
 section("DS Bot 详情使用自己所属的模型目录和写回接口");
 {
   const { plugin } = loadBundle(BUNDLE, createDocument());

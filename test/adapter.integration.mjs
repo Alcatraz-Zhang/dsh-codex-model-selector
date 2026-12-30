@@ -1,6 +1,6 @@
 // Optional: npm run test:dsh -- /path/to/a/project/with/dsh
-// Load the installed adapter and its own pi-ai dependency. The only transport
-// in this fixture is an in-memory HTTP 400, so errors and retries are observable.
+// Load the installed adapter and its own pi-ai dependency. All transports are
+// in memory, including the SSE loop and HTTP 400 for observing retries.
 import assert from "node:assert/strict";
 import { createRequire, findPackageJSON } from "node:module";
 import { dirname, resolve } from "node:path";
@@ -11,6 +11,26 @@ import { createSleepTool } from "../lib/sleep.js";
 
 const root = process.argv[2];
 const load = path => import(pathToFileURL(path).href);
+
+function sse(output) {
+  const events = [];
+  function emit(type, data) {
+    const json = JSON.stringify({ type, sequence_number: events.length, ...data });
+    events.push("event: " + type + "\ndata: " + json + "\n\n");
+  }
+  const response = { id: "resp_fixture", object: "response", status: "in_progress", output: [] };
+  emit("response.created", { response });
+  for (const [output_index, item] of output.entries()) {
+    const call = item.type === "function_call";
+    emit("response.output_item.added", { output_index, item: call ? { ...item, arguments: "" } : item });
+    if (call) emit("response.function_call_arguments.delta", { output_index, item_id: item.id, delta: item.arguments });
+    emit("response.output_item.done", { output_index, item });
+  }
+  // A gateway may omit the accumulated output from the terminal event.
+  emit("response.completed", { response: { ...response, status: "completed",
+    usage: { input_tokens: 8, output_tokens: 5, total_tokens: 13 } } });
+  return new Response(events.join(""), { headers: { "Content-Type": "text/event-stream" } });
+}
 
 // Use the installed DSH version to check both sides of the local tool
 // contract, then send its public schema through that version's pi-ai adapter.
@@ -30,7 +50,7 @@ async function sleepDeclaration(host) {
   assert.deepEqual(api.validateJsonSchemaValue(tool.parameters, args), []);
   const result = await tool.execute(args, { agent, signal: AbortSignal.timeout(1000) });
   assert.deepEqual(api.validateJsonSchemaValue(tool.output.schema, result), []);
-  return api.projectToolSchema(tool, true);
+  return { schema: api.projectToolSchema(tool, true), tool, agent };
 }
 
 for (const protocol of ["openai-responses", "openai-completions"]) {
@@ -46,6 +66,7 @@ for (const protocol of ["openai-responses", "openai-completions"]) {
     const provider = "test-gateway";
     const id = "auto/gPt-test";
     const requests = [];
+    let reply;
     const model = {
       api: protocol, id, name: id, provider, baseUrl: "https://transport.invalid/v1",
       reasoning: true, input: ["text"], contextWindow: 128000, maxTokens: 8192,
@@ -60,6 +81,7 @@ for (const protocol of ["openai-responses", "openai-completions"]) {
           ...options,
           async fetch(_url, init) {
             requests.push(JSON.parse(init.body));
+            if (reply) return reply;
             return Response.json({ error: { message: "fixture rejection", type: "invalid_request_error" } }, { status: 400 });
           },
         });
@@ -77,13 +99,18 @@ for (const protocol of ["openai-responses", "openai-completions"]) {
     let speed, choice;
     const restore = installBridge(adapter, () => speed, () => choice);
     const prepared = await adapter.prepareCall(provider, id);
-    async function capture(source, input = request) {
+    async function capture(source, input = request, conflict = false) {
       const before = requests.length;
       const events = [];
       try {
         for await (const chunk of source.stream(input)) events.push(chunk);
       } catch (error) {
         events.push(error.message);
+      }
+      if (conflict) {
+        assert.match(JSON.stringify(events), /dsh-responses-persistent/);
+        assert.equal(requests.length, before, "conflicting Persistent handlers must stop before fetch");
+        return;
       }
       assert.match(JSON.stringify(events), /fixture rejection/);
       assert.equal(requests.length, before + 1, "one request per stream, no retry");
@@ -102,8 +129,9 @@ for (const protocol of ["openai-responses", "openai-completions"]) {
     if (responses) {
       speed = "ultrafast";
       choice = { persistent: true };
-      const sleep = await sleepDeclaration(host);
-      const persistent = await capture(prepared, { ...request, tools: [...request.tools, sleep] });
+      const { schema, tool, agent } = await sleepDeclaration(host);
+      const task = { ...request, tools: [...request.tools, schema] };
+      const persistent = await capture(prepared, task);
       assert.equal(persistent.reasoning.experimental.persistent.deadline, "24h");
       assert.equal(persistent.service_tier, "ultrafast");
       assert.equal(persistent.tools.filter(t => t.type === "clock").length, 1);
@@ -116,6 +144,64 @@ for (const protocol of ["openai-responses", "openai-completions"]) {
       assert.equal(persistent.reasoning.effort, undefined);
       assert.ok(!persistent.input.some(x => x.type === "configuration_update"));
       assert.equal(persistent.instructions, initial.instructions);
+      const modes = persistent.input.filter(x => x.role === "developer" && x.content?.[0]?.text?.startsWith("<persistent_mode>"));
+      assert.equal(modes.length, 1);
+      assert.match(modes[0].content[0].text, /codex_sleep/);
+      assert.ok(!JSON.stringify(initial).includes("<persistent_mode>"));
+
+      // Reconstruct the next step from the adapter's actual replay envelope,
+      // just as DSH does. Never supply the missing clock records ourselves.
+      const output = [
+        { type: "reasoning_deadline", id: "rd_1", reason: "activated", deadline: "2030-01-02T00:00:00Z" },
+        { type: "current_time_reminder", id: "ctr_1", current_time: "2030-01-01T00:00:00Z" },
+        { type: "reasoning", id: "rs_1", summary: [], encrypted_content: "opaque" },
+        { type: "clock_call", id: "cc_1", call_id: "clock_1" },
+        { type: "clock_call_output", id: "cco_1", call_id: "clock_1", output: "2030-01-01T00:00:01Z" },
+        { type: "function_call", id: "fc_1", call_id: "call_1", name: "codex_sleep", arguments: '{"duration_ms":1}' },
+      ];
+      reply = sse(output);
+      const content = [];
+      let replayState;
+      const count = requests.length;
+      for await (const event of prepared.stream(task)) {
+        if (event.type === "block-end") content.push(event.block);
+        if (event.type === "finish") {
+          assert.equal(event.reason.kind, "tool-calls");
+          replayState = event.replayState;
+        }
+      }
+      reply = undefined;
+      assert.ok(replayState);
+      assert.equal(requests.length, count + 1);
+      const start = requests.at(-1);
+      const call = content.at(-1);
+      assert.equal(call.name, "codex_sleep");
+      const result = await tool.execute(JSON.parse(call.arguments), { agent, signal: request.signal });
+      assert.equal(result.reason, "elapsed");
+      const continued = await capture(prepared, { ...task, messages: [
+        ...request.messages,
+        { role: "assistant", source: { kind: "model", provider, model: id, replayState }, content },
+        { role: "tool", toolCallId: call.id, source: { kind: "tool", callId: call.id },
+          content: tool.output.render({}, result) },
+        { role: "user", content: [{ type: "text", text: "Also check the result" }] },
+      ] });
+      assert.deepEqual(continued.input.slice(0, start.input.length), start.input);
+      const replay = continued.input.slice(start.input.length);
+      assert.deepEqual(replay.slice(0, 6).map(item => item.type), output.map(item => item.type));
+      assert.equal(replay[0].deadline, output[0].deadline);
+      assert.equal(replay[2].encrypted_content, "opaque");
+      assert.equal(replay[6].type, "function_call_output");
+      assert.equal(replay[6].call_id, replay[5].call_id);
+      assert.equal(replay[7].role, "user");
+      assert.deepEqual(continued.reasoning, start.reasoning);
+      assert.deepEqual(continued.tools, start.tools);
+
+      await capture(prepared, { ...request, tools: [
+        { ...request.tools[0], name: "clock__curr_time", description: "Return the current UTC time." },
+        { ...request.tools[0], name: "clock__sleep", description: "Wait until the duration elapses or new input arrives. Return elapsed milliseconds and UTC time." },
+      ] }, true);
+      choice = { persistent: false };
+      assert.deepEqual(await capture(prepared), { ...initial, service_tier: "ultrafast" });
     }
     restore();
     assert.deepEqual(await capture(prepared), initial);
