@@ -1,8 +1,8 @@
 # DSH Codex Model Selector
 
-在 DeepSeek Harness 的经典 Agent 和 DS Bot 里使用同一套 Codex 风格的模型选择器。左上角的闪电切换 GPT 请求速度，滑条选择推理等级，最右侧的 **Ultra** 用于复杂任务。点滑条旁的 **∞** 开启 Persistent，再点一次恢复之前的等级。
+在 DeepSeek Harness 的经典 Agent 和 DS Bot 里使用同一套 Codex 风格的模型选择器。左上角的闪电切换 GPT 请求速度，滑条选择模型原有的推理等级。点滑条旁的 **∞** 开启 Persistent，再点一次恢复之前的等级。
 
-![经典 Agent 实机界面。左侧浅色、右侧深色，依次展示 Medium、High、Ultra 和 Persistent。](preview/screenshots/model-selector.png)
+![经典 Agent 实机界面。左侧浅色、右侧深色，依次展示 Medium、High、Max 和 Persistent。](preview/screenshots/model-selector.png)
 
 截图里的速度与推理等级可以自由组合。下载 [交互预览](preview/panel.html) 后用浏览器打开，可离线切换两种界面和深浅色主题，试用不同模型的刻度。预览不会连接模型或产生费用。
 
@@ -10,36 +10,31 @@
 
 ## 使用
 
-### 推理滑条与两种模式
+### 推理滑条与 Persistent
 
-经典 Agent 在输入框下方打开模型菜单，DS Bot 在右侧打开「详情」。**Ultra 和 Persistent 默认关闭**，选择跟随会话、供应商和完整模型 ID，速度单独记忆。
+经典 Agent 在输入框下方打开模型菜单，DS Bot 在右侧打开「详情」。拖动滑条，松手后通过 DSH 或 DS Bot 的原生接口保存推理等级。最右侧是当前模型的最高档。团队分工由 DSH 自己的「智能体团队协作」控制，插件不调整这个开关，也不添加委派指令。
 
-| 操作 | 效果 |
-| --- | --- |
-| 拖到普通刻度 | 松手后通过 DSH 或 DS Bot 自己的接口保存这个等级。中断手势会撤销预览。 |
-| 拖到 Ultra | 使用模型目录中的多智能体推荐等级。如未指定，优先用 Max，其次用最高的可用手动等级。再选普通刻度即可退出。 |
-| 点 ∞ 开启 Persistent | 深紫色轨道延伸到 ∞ 下方，∞ 成为最右端的白色圆钮。滑条锁定，闪电依然可用。原地再点一次，恢复之前的普通档或 Ultra。 |
+点 **∞** 开启 Persistent，深紫色轨道会延伸至最右端，∞ 成为圆形滑块。此时滑条锁定，闪电仍可调速。在原位置再点一次即可恢复之前的推理等级。**Persistent 默认关闭**，按会话、供应商和完整模型 ID 记忆，与速度分开保存。
 
-**Ultra** 会在本次模型请求的系统指令中提示模型按需拆分复杂任务，使用 DSH 已开放的子智能体工具。DS Bot 开放 `delegate_work` 时，提示模型把合适的工作交给同组 Bot，并让结果回到当前 Bot。是否委派由模型和宿主权限决定。没有可用工具时，仍使用该模型对应的高推理等级。插件不会自行创建团队或开启权限，也不会把虚拟的 `ultra` 写入普通模型目录。
+∞ 仅在有手动推理档的 GPT Responses 路由上显示。Chat Completions 路由保留普通滑条和速度控制。插件只读取 DSH 本地模型目录，不向网关发送探测请求。[OpenAI 公开文档](https://developers.openai.com/api/docs/guides/persistent-reasoning)以 GPT-6.3 Astra 为例。即使能看到 ∞，实际模型或网关也可能不支持这项实验性协议。
 
-**Persistent** 使用 OpenAI Responses API 的实验性持续推理协议。当前公开文档以 GPT-6.3 Astra 为例。插件在有手动推理档的 GPT Responses 路由旁提供 ∞，Chat Completions 路由保留 Ultra 和速度控制。插件只读 DSH 的本地模型目录，不向网关发送试探请求。即使看到 ∞，网关或模型也可能拒绝这项功能。
+**24 小时是持续推理的截止窗口。** 模型可以提前完成，等待工具也会占用这段时间。持续工作可能显著增加用量和费用。插件不自动续期、不重试，也不会自行创建定时任务或后台会话。
 
-开启后请求包含 `reasoning.experimental.persistent.deadline = "24h"` 和托管的 `clock` 工具，同时省略固定的推理强度。**24 小时是协议规定的时间窗口，任务可以提前结束。** DSH 的权限、取消、空闲超时和上游限制仍然有效。插件不建立后台任务，不循环补发消息。两种模式都可能显著增加 token 用量和费用。
+### 等待和唤醒
+
+例如，开启 ∞ 后可以要求模型「检查这次构建，尚未完成时每隔两分钟再看一次，构建结束或 30 分钟后停止」。何时等待由模型决定。仅开启 ∞ 不会自动轮询。
+
+- **读时间**　Responses 的托管工具 `clock` 由上游执行。插件在同一轮请求之间保留服务端返回的时钟和截止时间记录。
+- **等任务**　DSH 已有 `wait_agent`（10 秒至 1 小时）和 `job_output`，分别适合等收件箱消息和已有后台任务。DS Bot 可能隐藏 `wait_agent`。插件保持宿主的工具权限。
+- **定时暂停**　参考 Codex 的 `clock.sleep`，插件只给开启 Persistent 的会话注册本地工具 `codex_sleep`。单次 `duration_ms` 为 1 至 43,200,000 毫秒，最长 12 小时。到时返回实际等待时长和结束原因，由 DSH 接续当前轮。暂停本身不调用模型，恢复检查会消耗用量。
+- **提前结束**　插入当前轮的新输入会唤醒等待，排队到下一轮的消息保留在队列中。关掉 ∞ 会结束当前等待，点「停止生成」会取消本轮。关闭进程或卸载插件后，计时器不会在后台继续运行。
+
+在 DSH 的程序化工具模式或 DS Bot 的 Code Mode 下，模型可能要通过 `run_code` 调用 `tools.codex_sleep`。实际等待时间仍受宿主的工具策略、脚本时限和会话生命周期约束。宿主可能先返回脚本的运行状态。工具名称和进度显示由 DSH 或 DS Bot 决定。
 
 <details>
-<summary>Ultra 和 Persistent 分别会给网关发送什么？</summary>
+<summary>Persistent 会给网关发送什么？</summary>
 
-以支持 `max`、未指定多智能体推荐档的 GPT Responses 路由为例。以下只展示与模式有关的字段，省略原有输入和其他工具。
-
-**Ultra** 的档位映射参考 [Codex 的 resolve_reasoning_effort](https://github.com/openai/codex/blob/main/codex-rs/protocol/src/openai_models/reasoning_effort.rs#L10-L35)。除下方字段外，宿主提供委派工具时，插件还会在本次请求中加入按需并行工作的提示。插件使用 DSH 的工具和权限，未启用 OpenAI 托管的 `multi_agent`。
-
-```json
-{
-  "reasoning": { "effort": "max" }
-}
-```
-
-**Persistent** 遵循 [OpenAI 公开的持续推理 API](https://developers.openai.com/api/docs/guides/persistent-reasoning)。`deadline` 目前只接受 `"24h"`。每次请求只需一个托管时钟，同一轮工具调用之间需要保留模型返回的计时记录。插件省略 `effort`，这与 [Codex 内部的 `"disabled"` 映射](https://github.com/openai/codex/blob/main/codex-rs/protocol/src/openai_models/reasoning_effort.rs#L36-L37) 有区别。
+以下只列出持续推理需要的字段。保留原请求中的其他工具和独立速度设置，省略固定的 `reasoning.effort` 和 `reasoning_effort`。`deadline` 目前只接受 `"24h"`。
 
 ```json
 {
@@ -48,7 +43,7 @@
 }
 ```
 
-两种模式下都可以独立设置速度。实现见 [档位解析与计时记录](lib/reasoning.js) 和 [单次请求处理](lib/bridge.js)。
+本地等待由 DSH 的工具注册表提供，遵循宿主的可见性和执行规则。实现见 [持续推理与时钟记录](lib/reasoning.js)、[单次请求处理](lib/bridge.js) 和 [可中断的本地等待](lib/sleep.js)。
 
 </details>
 
@@ -72,9 +67,9 @@ Ultrafast 再点一次回到 Standard，清除当前组合的速度设置。DSH 
 
 在 DSH 中同时启用 [DS Bot](https://github.com/Fei-Craft/DS-Bot) 和本插件，打开右侧「详情」。模型和思考强度合在一张卡片里，布局、闪电、滑条、配色和 ∞ 与经典 Agent 一致。**Standard 固定灰色，Fast 和 Ultrafast 随滑条实时变色。**
 
-点击模型名仍会打开 Bot 自己的分组和搜索菜单，悬停可查看完整路由。原有的默认标记和重置按钮会按 Bot 的规则显示。点重置时也会退出当前的 Ultra 或 Persistent，保留速度选择。
+点击模型名仍会打开 Bot 自己的分组和搜索菜单，悬停可查看完整路由。原有的默认标记和重置按钮会按 Bot 的规则显示。点重置时也会退出 Persistent，保留速度选择。
 
-![DS Bot 详情实机界面。左右分别为浅色和深色主题，依次展示 Medium、High、Ultra 和 Persistent。](preview/screenshots/ds-bot.png)
+![DS Bot 详情实机界面。左右分别为浅色和深色主题，依次展示 Medium、High、Max 和 Persistent。](preview/screenshots/ds-bot.png)
 
 - 设置跟随详情面板中的 Bot，按其当前会话分段、供应商和完整模型 ID 保存。切换到新分段时默认使用 Standard，回到旧分段会恢复原设置。
 - 只在运行时挂载界面。无需替换或修改 DS Bot 的安装文件和配置，停用本插件并重启即可恢复原界面。旧版 Bot 未提供可用的写回接口时保留原生滑条。
@@ -95,14 +90,14 @@ Ultrafast 再点一次回到 Standard，清除当前组合的速度设置。DSH 
 
 ### 档位、键盘与外观
 
-- 滑条从当前模型的 `reasoning.efforts` 读取档位，保留顺序、名称和原始 ID。经典 Agent 遵循 DSH 0.4 的 Default 与官方账户 Off 显示规则。GPT 模型有手动推理档时，末端增加 Ultra。目录已有 Ultra 时不重复添加。没有推理档位时隐藏滑条。
+- 滑条从当前模型的 `reasoning.efforts` 读取档位，保留顺序、名称和原始 ID。经典 Agent 遵循 DSH 0.4 的 Default 与官方账户 Off 显示规则。没有推理档位时隐藏滑条。
 - 聚焦经典 Agent 的「推理等级」后按 → 进入滑条，用方向键、Home 和 End 调档。按 Tab 移到 ∞，用回车或空格开关。Persistent 锁定期间按 → 会直接聚焦 ∞。
 - 如果模型提供 Auto，在「推理等级」原生列表中选中它后，滑条只改变装饰效果。选回手动档即可恢复调节。
 - 右键滑条、触屏长按或按 Shift + F10 打开外观设置。可以修改动画、刻度、彩环、三段配色和星尘。外观设置保存在当前客户端，首次使用会沿用同一客户端中旧滑条的兼容设置。
 
 ## 安装
 
-`1.3.0` 新增 Ultra、Persistent、统一的 DS Bot 详情卡片和 DSH 0.4 适配。升级只需更新本插件，原有速度偏好和外观设置沿用。要试用还未同步到 npm 的版本，可直接使用本地安装包。
+`1.3.0` 新增 Persistent、可中断的等待工具、统一的 DS Bot 详情卡片和 DSH 0.4 适配。升级只需更新本插件，原有速度偏好和外观设置沿用。要试用还未同步到 npm 的版本，可直接使用本地安装包。
 
 已通过 npm 安装的用户，在「已安装插件 → Codex 模型选择器 → 版本」点击「重新检查」，选择新版本并点击「更新」，按提示重启 DSH。从 Git 分支切换到 npm 时，先卸载分支版选择器，再用下方包名安装。
 
@@ -152,19 +147,19 @@ github:Alcatraz-Zhang/dsh-codex-model-selector#feature/codex-model-selector
 
 | 命令 | 用途 |
 | --- | --- |
-| `npm test` | 运行客户端、宿主存储和请求回归测试，不访问供应商 |
-| `npm run test:dsh -- /path/to/host` | 加载指定项目安装的 DSH 适配器和 pi-ai，验证两种协议的实际序列化和错误传递。需要 Node.js 22.14 或更新版本。 |
+| `npm test` | 运行客户端、宿主存储、请求、等待与取消测试，不访问供应商 |
+| `npm run test:dsh -- /path/to/host` | 加载指定项目的 DSH 工具库、适配器和 pi-ai，验证等待工具的输入输出、两种协议的实际序列化和错误传递。需要 Node.js 22.14 或更新版本。 |
 | `npm run preview` | 生成可直接用浏览器打开的 `preview/panel.html`，模拟速度参数和模型切换 |
 | `pwsh -NoProfile -File test/install-upgrade.ps1` | 在临时 profile 验证安装、跨目录升级和卸载 |
 | `npm run pack` | 在 Windows PowerShell 中生成 `dist/` 下的安装包 |
 | `pwsh -NoProfile -File pack-dist.ps1` | 使用 PowerShell 7 打包 |
 | `npm pack` | 生成 npm 压缩包 |
 
-[客户端](lib/client.js)使用 DSH 的 `conversation.input.model.options` 插槽呈现闪电，通过 `conversation.input.right` 定位当前会话的推理行。两者通过菜单上的 CSS 变量共享当前帧颜色。设置通过 DSH 已认证的连接传给[宿主](lib/index.js)。原有的 `codex_model_selector` 域保存速度，独立的 `codex_model_selector_reasoning` 域保存两个模式开关。
+[客户端](lib/client.js)使用 DSH 的 `conversation.input.model.options` 插槽呈现闪电，通过 `conversation.input.right` 定位当前会话的推理行。两者通过菜单上的 CSS 变量共享当前帧颜色。设置通过 DSH 已认证的连接传给[宿主](lib/index.js)。原有的 `codex_model_selector` 域保存速度，独立的 `codex_model_selector_reasoning` 域保存 Persistent 开关。
 
 [请求适配](lib/bridge.js)依赖 DSH 的 pi-ai 适配器内部方法 `streamWithSnapshot`，在单次对话请求的 `onPayload` 中写入顶层参数。标题等标记了其他用途的请求不受影响。若没有可用的 pi-ai 适配器，保存加速设置会显示错误。DSH 更新内部接口后可能需要适配。
 
-[推理适配](lib/reasoning.js)用当前请求的模型快照解析 Ultra，让 pi-ai 完成实际的档位映射。Persistent 走公开的 Responses 协议。在 `store: false` 下请求加密推理记录，并借助 `onProviderStreamEvent` 补回同一轮工具调用间的计时事件。只在内存中按本轮 `AbortSignal` 和路由关联这些事件，不写入本地偏好表。重启、历史压缩或网关丢弃原始事件都可能影响续接。如果同名路由改了协议或不再提供推理档，插件会暂停不兼容的选择。
+[推理适配](lib/reasoning.js)用当前请求的模型快照核对 Responses 路由。在 `store: false` 下请求加密推理记录，并借助 `onProviderStreamEvent` 补回同一轮工具调用间的计时事件。只在内存中按本轮 `AbortSignal` 和路由关联这些事件，不写入本地偏好表。重启、历史压缩或网关丢弃原始事件都可能影响续接。如果同名路由改了协议或不再提供推理档，插件会暂停不兼容的选择。
 
 DS Bot 通过 DSH 的 `shell.overlay` 提供当前 Bot 与模型目录。本插件复用同一个滑条组件，普通档位通过 Bot 的 `updateBot` 保存。DS Bot 会将请求中的会话 ID 改写为缓存键。插件通过本次请求的 `AbortSignal` 找回原会话 ID，使共享缓存的会话仍能分别记住速度与模式。原始 ID 不会被本插件写入上游请求。
 
@@ -175,8 +170,8 @@ Agent Teams 在批准计划时才创建成员会话。本插件在计划审查�
 ### 协议与交互参考
 
 - [Codex 模型与推理等级](https://learn.chatgpt.com/docs/models) 和 [Persistent 模式交互](https://learn.chatgpt.com/docs/long-running-work)
-- [Codex 的 Ultra 档位映射](https://github.com/openai/codex/blob/main/codex-rs/protocol/src/openai_models/reasoning_effort.rs) 和 [多智能体协作](https://github.com/openai/codex/blob/main/codex-rs/core/src/context/world_state/multi_agent_mode.rs)
-- [Responses 持续推理及截止时间续接](https://developers.openai.com/api/docs/guides/persistent-reasoning) 和 [托管多智能体协议](https://developers.openai.com/api/docs/guides/responses-multi-agent)。本插件的 Ultra 使用宿主工具，未启用托管多智能体 API。
+- [Responses 持续推理及截止时间续接](https://developers.openai.com/api/docs/guides/persistent-reasoning) 和 [Codex 本地 sleep 工具](https://github.com/openai/codex/blob/main/codex-rs/core/src/tools/handlers/sleep.rs)
+- [DSH 原生等待工具](https://github.com/deepseek-ai/deepseek-harness/blob/main/packages/subagent/tool-subagent-control/src/wait-agent.ts) 和 [智能体团队协作](https://github.com/deepseek-ai/deepseek-harness/blob/main/packages/team/tool-agent-team/src/index.ts)
 
 ## 来源与许可证
 

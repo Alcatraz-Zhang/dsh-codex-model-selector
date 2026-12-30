@@ -7,9 +7,31 @@ import { dirname, resolve } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { installBridge } from "../lib/bridge.js";
+import { createSleepTool } from "../lib/sleep.js";
 
 const root = process.argv[2];
 const load = path => import(pathToFileURL(path).href);
+
+// Use the installed DSH version to check both sides of the local tool
+// contract, then send its public schema through that version's pi-ai adapter.
+async function sleepDeclaration(host) {
+  const api = await load(host.resolve("@deepseek-ai/dsh-tools"));
+  const agent = { id: "sample", model: { current: () => ({}) }, inbox: { nextStep: [] } };
+  let tool;
+  createSleepTool(() => "sample").register({
+    agents: new Map([[agent.id, agent]]),
+    on() {},
+    effect: start => start(),
+    tools: { include: source => { [tool] = source.getAll(agent); } },
+  });
+  api.assertObjectJsonSchema(tool.parameters);
+  api.assertSupportedJsonSchema(tool.output.schema);
+  const args = { duration_ms: 1 };
+  assert.deepEqual(api.validateJsonSchemaValue(tool.parameters, args), []);
+  const result = await tool.execute(args, { agent, signal: AbortSignal.timeout(1000) });
+  assert.deepEqual(api.validateJsonSchemaValue(tool.output.schema, result), []);
+  return api.projectToolSchema(tool, true);
+}
 
 for (const protocol of ["openai-responses", "openai-completions"]) {
   test("installed DSH adapter · " + protocol, { skip: !root && "Supply the DSH installation directory" }, async () => {
@@ -55,11 +77,11 @@ for (const protocol of ["openai-responses", "openai-completions"]) {
     let speed, choice;
     const restore = installBridge(adapter, () => speed, () => choice);
     const prepared = await adapter.prepareCall(provider, id);
-    async function capture(source) {
+    async function capture(source, input = request) {
       const before = requests.length;
       const events = [];
       try {
-        for await (const chunk of source.stream(request)) events.push(chunk);
+        for await (const chunk of source.stream(input)) events.push(chunk);
       } catch (error) {
         events.push(error.message);
       }
@@ -72,22 +94,28 @@ for (const protocol of ["openai-responses", "openai-completions"]) {
     assert.equal(effort(initial), "high");
     assert.equal(initial.service_tier, undefined);
     speed = "fast";
-    choice = { ultra: true, persistent: false };
-    const ultra = await capture(prepared);
-    assert.equal(effort(ultra), "gateway-max");
-    assert.equal(ultra.service_tier, "fast");
-    assert.match(JSON.stringify(ultra), /Ultra mode: use subagent/);
+    choice = { persistent: false };
+    const normal = await capture(prepared);
+    assert.equal(effort(normal), "high");
+    assert.equal(normal.service_tier, "fast");
+    assert.deepEqual(normal, { ...initial, service_tier: "fast" });
     if (responses) {
       speed = "ultrafast";
-      choice = { ultra: true, persistent: true };
-      const persistent = await capture(prepared);
+      choice = { persistent: true };
+      const sleep = await sleepDeclaration(host);
+      const persistent = await capture(prepared, { ...request, tools: [...request.tools, sleep] });
       assert.equal(persistent.reasoning.experimental.persistent.deadline, "24h");
       assert.equal(persistent.service_tier, "ultrafast");
       assert.equal(persistent.tools.filter(t => t.type === "clock").length, 1);
+      const local = persistent.tools.filter(t => t.type === "function" && t.name === "codex_sleep");
+      assert.equal(local.length, 1);
+      assert.deepEqual(local[0].parameters.required, ["duration_ms"]);
+      assert.equal(local[0].parameters.properties.duration_ms.type, "integer");
+      assert.ok(persistent.tools.some(t => t.name === "subagent"));
       assert.ok(persistent.include.includes("reasoning.encrypted_content"));
       assert.equal(persistent.reasoning.effort, undefined);
       assert.ok(!persistent.input.some(x => x.type === "configuration_update"));
-      assert.doesNotMatch(JSON.stringify(persistent), /Ultra mode:/);
+      assert.equal(persistent.instructions, initial.instructions);
     }
     restore();
     assert.deepEqual(await capture(prepared), initial);

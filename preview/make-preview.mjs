@@ -269,7 +269,7 @@ ${css}
     <button id="theme" type="button" aria-pressed="false">浅色主题</button>
   </header>
   <section class="frame" aria-label="模型菜单预览">
-    <p class="note">拖到最右侧试用 Ultra，点击 ∞ 开启持续推理，再点一次恢复原档。闪电独立调速。此页面离线模拟，不会调用模型。</p>
+    <p class="note">拖动滑条选择模型原有的推理等级。点击 ∞ 开启持续推理，再点一次恢复原档。闪电独立调速。此页面离线模拟，不会调用模型。</p>
     <div class="mode-select" role="group" aria-label="界面">
       <button id="agent" type="button" aria-pressed="true">Agent</button>
       <button id="bot" type="button" aria-pressed="false">DS Bot</button>
@@ -307,7 +307,7 @@ ${css}
       </select>
       <label for="levels">档位示例</label>
       <select id="levels">
-        <option value="demo">GPT · Low 至 Max + Ultra</option>
+        <option value="demo">GPT · Low 至 Max</option>
         <option value="1">单档 · High</option>
         <option value="2">两档 · High / Max</option>
         <option value="3">三档 · Medium / High / Max</option>
@@ -332,7 +332,7 @@ ${constantNames.map((n) => `var ${n} = ${JSON.stringify(constants[n])};`).join("
    （少了它预览页会 ReferenceError 整个脚本挂掉 —— 生成期有守卫盯着这件事）。 */
 var PARTICLES = ${JSON.stringify(particles)};
 var LEVELS = {
-  "demo": [{id:"low",name:"Low"},{id:"medium",name:"Medium"},{id:"high",name:"High"},{id:"xhigh",name:"Xhigh"},{id:"max",name:"Max"},{id:"ultra",name:"Ultra"}],
+  "demo": [{id:"low",name:"Low"},{id:"medium",name:"Medium"},{id:"high",name:"High"},{id:"xhigh",name:"Xhigh"},{id:"max",name:"Max"}],
   "1": [{id:"high",name:"High"}],
   "2": [{id:"high",name:"High"},{id:"max",name:"Max"}],
   "3": [{id:"medium",name:"Medium"},{id:"high",name:"High"},{id:"max",name:"Max"}],
@@ -353,7 +353,7 @@ function showName(model) {
   return model === "auto/gpt-6.3-astra" ? "GPT-6.3 Astra" : model.split("/").pop();
 }
 function canPersist() {
-  return picker.value === "auto/gpt-6.3-astra" && current === "demo";
+  return picker.value === "auto/gpt-6.3-astra";
 }
 function renderSpeed() {
   var model = picker.value;
@@ -521,7 +521,7 @@ function render(pct, time) {
   var colors = levelColorsFor(colorPct, shown, palette, persistent);
   card.style.setProperty("--cms-effort-color", palette || !colors.text ? valueColorFor(shownPct, null, palette) : colors.text);
   host.style.setProperty("--ces-glow", colors.glow);
-  row.style.boxShadow = current !== "demo" && strength > 0 ? "inset 0 0 0 1px rgba(" + colors.glow + "," + (0.16 + 0.34 * strength).toFixed(2) + ")" : "";
+  row.style.boxShadow = !canPersist() && strength > 0 ? "inset 0 0 0 1px rgba(" + colors.glow + "," + (0.16 + 0.34 * strength).toFixed(2) + ")" : "";
   setEffortText(valueSpan, shown.name, activePointerId !== null);
   valueSpan.style.color = colors.text;
   setEffortText(seatEffortSpan, shown.name, activePointerId !== null);
@@ -531,9 +531,7 @@ function render(pct, time) {
   track.setAttribute("aria-valuemax", String(levels.length - 1));
   track.setAttribute("aria-valuenow", String(persistent ? levels.length - 1 : index));
   if (activePointerId === null) preferences.set(keyOfSelection(), { current, index, persistent });
-  var request = persistent ? 'deadline = 24h · clock · 省略 effort' :
-    shown.id === "ultra" ? (surface === "agent" ? "effort = max · 子智能体并行协作" : "effort = max · Bot 团队协作") :
-    "effort = " + shown.id;
+  var request = persistent ? 'deadline = 24h · clock · 省略 effort' : "effort = " + shown.id;
   var description = document.getElementById("request");
   if (description.textContent !== request) description.textContent = request;
   track.setAttribute("aria-valuetext", shown.name);
@@ -690,7 +688,7 @@ track.addEventListener("keydown", function (event) {
 
 function syncMode() {
   if (!canPersist()) persistent = false;
-  host.toggleAttribute("data-ces-modes", current === "demo");
+  host.toggleAttribute("data-ces-modes", canPersist());
   if (canPersist()) {
     host.dataset.persistent = persistent ? "on" : "off";
     if (!infinity.isConnected) host.appendChild(infinity);
@@ -746,7 +744,7 @@ function setLevels(key) {
   render();
 }
 
-/* 支持 ?level=off|low|medium|high|ultra|max（无头截图和自查都用它定位到具体档位） */
+/* 支持 ?level=off|low|medium|high|xhigh|max|persistent（无头截图和自查都用它定位到具体档位） */
 (function applyQuery() {
   var wanted = (new URLSearchParams(location.search).get("level") || "").toLowerCase();
   if (wanted === "off") current = "4";

@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { apply } from "../lib/index.js";
 import { installBridge } from "../lib/bridge.js";
+import { reasoningDomain } from "../lib/reasoning.js";
 
 const route = { sessionId: "one", provider: "gateway", model: "auto/gpt-5" };
 const options = { reasoningEffort: "high", headers: { "X-Route": "kept" } };
@@ -21,7 +22,7 @@ const snapshot = Object.freeze({
   }),
 });
 
-async function fixture(records = new Map(), firstListener) {
+async function fixture(records = new Map(), firstListener, tools) {
   const disposers = [];
   const adapter = new Adapter();
   const agents = new Map();
@@ -37,7 +38,9 @@ async function fixture(records = new Map(), firstListener) {
     }
     return next();
   }
+  const events = new Map();
   const ctx = {
+    tools,
     get(name) { return ctx[name]; },
     sessionProjections: {
       snapshot(session, keys) {
@@ -46,9 +49,15 @@ async function fixture(records = new Map(), firstListener) {
       },
     },
     effect(fn) { disposers.push(fn()); },
-    inject(services, fn) { fn(ctx); },
+    inject(services, fn) { if (services.every(name => ctx[name])) fn(ctx); },
+    emit(event, payload) { events.get(event)?.(payload); },
     on(event, handler, { prepend } = {}) {
       if (event === "llm/adapters-updated") { sync = handler; return; }
+      if (event === "agent/inbox/inserted" || event === "agent/disposed") {
+        events.set(event, handler);
+        disposers.push(() => events.delete(event));
+        return;
+      }
       assert.equal(event, "llm/stream");
       if (prepend) listeners.unshift(handler);
       else listeners.push(handler);
@@ -386,55 +395,66 @@ function reasoningFixture(f, { api = "openai-responses", ids = ["low", "high", "
     assert.equal(frozen, snap);
     return { reasoning: { efforts: ids.map(id => ({ id })) } };
   };
-  f.agents.set(route.sessionId, { model: { current: () => route } });
+  f.agents.set(route.sessionId, { id: route.sessionId, model: { current: () => route }, inbox: { nextStep: [] } });
   return {
     snap,
     stream: (extra = {}) => f.adapter.streamWithSnapshot({ ...route, ...extra, inspect: true }, snap),
-    write: (ultra, persistent, status) => f.reasoning({ ...route, ultra, persistent }, status),
+    write: (persistent, status) => f.reasoning({ ...route, persistent }, status),
   };
 }
 
-test("Ultra uses the request snapshot, DSH's own delegation tools and the highest real effort", async () => {
+test("teamwork is entirely native and the three speeds stay independent", async () => {
   const f = await fixture();
   const { stream, write } = reasoningFixture(f);
-  const state = { ultra: false, persistent: false, ultraEffort: "max", canPersist: true };
-  assert.deepEqual(await f.reasoning(route), state);
-  assert.deepEqual(await write(true, false), { ...state, ultra: true });
+  assert.deepEqual(await f.reasoning(route), { persistent: false, canPersist: true });
   const req = Object.freeze({ system: "Policy", reasoningEffort: "low", tools: [{ name: "subagent" }] });
-  const ultra = stream(req);
-  assert.equal(ultra.request.reasoningEffort, "max");
-  assert.match(ultra.request.system, /^Policy\n\n.*subagent/);
-  assert.equal(ultra.request.tools, req.tools);
-  assert.equal(ultra.onPayload, undefined);
-  assert.equal(req.system, "Policy");
-  assert.equal(stream({ ...req, purpose: "title" }).request.reasoningEffort, "low");
-  assert.equal(stream({ ...req, sessionId: "two" }).request.system, "Policy");
-  assert.equal(stream({ ...req, provider: "second" }).request.system, "Policy");
-  assert.equal(stream({ ...req, model: "auto/gpt-5-beta" }).request.system, "Policy");
-  assert.equal(stream({ ...req, tools: [] }).request.system, "Policy");
-  const bot = stream({ ...req, tools: [{ name: "run_code" }, { name: "delegate_work" }] });
-  assert.match(bot.request.system, /delegate_work with deliver_to="me"/);
-  assert.doesNotMatch(bot.request.system, /subagent/);
-  const ptc = stream({ ...req, tools: [{ name: "run_code" }] });
-  assert.match(ptc.request.system, /subagent.*run_code SDK/);
-  assert.equal(ptc.request.tools.length, 1);
+  assert.equal(stream(req).onPayload, undefined);
   await f.set(route, "ultrafast");
-  const fast = stream({ ...req, tools: [{ name: "subagent_fork" }] });
-  assert.match(fast.request.system, /subagent_fork/);
-  assert.deepEqual(await fast.onPayload({}), { service_tier: "ultrafast" });
-  await write(false, false);
+  for (const tools of [req.tools, [], [{ name: "run_code" }], [{ name: "delegate_work" }]]) {
+    const normal = stream({ ...req, tools });
+    assert.equal(normal.request.reasoningEffort, "low");
+    assert.equal(normal.request.system, "Policy");
+    assert.equal(normal.request.tools, tools);
+    assert.deepEqual(await normal.onPayload({}), { service_tier: "ultrafast" });
+  }
+  await write(true);
+  for (const extra of [{ purpose: "title" }, { sessionId: "two" }, { provider: "second" }, { model: "codex/gpt-other" }]) {
+    assert.equal(stream({ ...req, ...extra }).onPayload, undefined);
+  }
+  assert.equal(stream(req).request.system, "Policy");
+  await write(false);
   assert.equal(stream(req).request.reasoningEffort, "low");
   assert.deepEqual(await f.send(route), { mode: "ultrafast" });
   f.dispose();
   assert.equal(f.endpoints.size, 0);
 });
 
-test("Persistent composes with existing hooks, keeps Ultra for restore, never sends an effort", async () => {
+test("an old preview override is ignored without affecting Persistent or native effort IDs", async () => {
+  const schema = reasoningDomain.tables.reasoning.valueSchema;
+  assert.throws(() => schema.parse({ persistent: "true" }), TypeError);
+  for (const persistent of [false, true]) {
+    assert.deepEqual(schema.parse({ ultra: true, persistent }), { persistent });
+    const key = "reasoning:" + JSON.stringify([route.sessionId, route.provider, route.model]);
+    const f = await fixture(new Map([[key, { ultra: true, persistent }]]));
+    const { stream, write } = reasoningFixture(f, { ids: ["high", "ultra"] });
+    assert.deepEqual(await f.reasoning(route), { canPersist: true, persistent });
+    await write(false);
+    for (const reasoningEffort of ["high", "ultra"]) {
+      const restored = stream({ reasoningEffort, system: "plain" });
+      assert.equal(restored.request.reasoningEffort, reasoningEffort);
+      assert.equal(restored.request.system, "plain");
+      assert.equal(restored.onPayload, undefined);
+    }
+    f.dispose();
+  }
+});
+
+test("Persistent composes with existing hooks and never sends a fixed effort", async () => {
   const records = new Map();
   const f = await fixture(records);
   const { stream, write } = reasoningFixture(f);
   await f.set(route, "fast");
-  await write(true, true);
+  await write(true);
   const tool = { type: "function", name: "read" };
   const body = Object.freeze({
     reasoning_effort: "high",
@@ -457,10 +477,9 @@ test("Persistent composes with existing hooks, keeps Ultra for restore, never se
   f.dispose();
   const next = await fixture(records);
   const reloaded = reasoningFixture(next, { ids: ["high", "medium"] });
-  assert.deepEqual(await next.reasoning(route), { ultra: true, persistent: true, ultraEffort: "medium", canPersist: true });
-  await reloaded.write(true, false);
-  assert.equal(reloaded.stream().request.reasoningEffort, "medium");
-  await reloaded.write(false, false);
+  assert.deepEqual(await next.reasoning(route), { persistent: true, canPersist: true });
+  await reloaded.write(false);
+  assert.equal(reloaded.stream({ reasoningEffort: "high" }).request.reasoningEffort, "high");
   assert.equal(records.size, 1);
   next.dispose();
 });
@@ -468,7 +487,7 @@ test("Persistent composes with existing hooks, keeps Ultra for restore, never se
 test("Persistent keeps the clock with the matching tool step, only in the same stateless turn", async () => {
   const f = await fixture();
   const { stream, write } = reasoningFixture(f);
-  await write(false, true);
+  await write(true);
   const { signal } = new AbortController();
   const observed = [];
   const first = stream({ signal, config: { onProviderStreamEvent: event => observed.push(event) } });
@@ -508,22 +527,8 @@ test("Persistent keeps the clock with the matching tool step, only in the same s
   }
   await partial.onProviderStreamEvent({ type: "response.completed", response: { output: [] } });
   assert.deepEqual((await stream({ signal: isolated }).onPayload(body)).input, [...output, result]);
-  await write(false, false);
+  await write(false);
   assert.equal(stream({ signal }).onProviderStreamEvent, undefined);
-  f.dispose();
-});
-
-test("Ultra honors per-model delegation hints, without duplicating a native Ultra option", async () => {
-  const f = await fixture();
-  const { snap, stream, write } = reasoningFixture(f);
-  snap.models.getModel = () => ({ api: "openai-responses", multi_agent_reasoning_effort: "high" });
-  assert.equal((await write(true, false)).ultraEffort, "high");
-  assert.equal(stream().request.reasoningEffort, "high");
-  snap.models.getModel = () => ({ api: "openai-responses", multi_agent_reasoning_effort: "unlisted" });
-  assert.equal(stream().request.reasoningEffort, "max");
-  const native = reasoningFixture(f, { ids: ["low", "high", "ultra"] });
-  assert.equal((await f.reasoning(route)).ultraEffort, null);
-  assert.equal(native.stream({ reasoningEffort: "low" }).request.reasoningEffort, "low");
   f.dispose();
 });
 
@@ -531,15 +536,15 @@ test("a reconfigured route never sends an override hidden by the local catalog",
   const f = await fixture();
   const initial = reasoningFixture(f);
   await f.set(route, "fast");
-  await initial.write(true, true);
+  await initial.write(true);
   const chat = reasoningFixture(f, { api: "openai-completions" });
   const state = await f.reasoning(route);
   assert.equal(state.persistent, false);
-  assert.equal(state.ultra, false);
+  assert.equal(state.canPersist, false);
   assert.deepEqual(await chat.stream().onPayload({}), { service_tier: "fast" });
-  await chat.write(true, false);
+  await chat.write(true, 409);
   const empty = reasoningFixture(f, { ids: [] });
-  assert.equal((await f.reasoning(route)).ultra, false);
+  assert.equal((await f.reasoning(route)).persistent, false);
   assert.deepEqual(await empty.stream().onPayload({}), { service_tier: "fast" });
   f.dispose();
 });
@@ -547,17 +552,158 @@ test("a reconfigured route never sends an override hidden by the local catalog",
 test("reasoning settings reject stale or malformed writes, and only Responses gets clock", async () => {
   const f = await fixture();
   const { write } = reasoningFixture(f, { api: "openai-completions", ids: ["low", "high"] });
-  const result = await write(true, false);
-  assert.equal(result.ultraEffort, "high");
+  const result = await f.reasoning(route);
   assert.equal(result.canPersist, false);
-  await write(true, true, 409);
+  await write(true, 409);
   for (const invalid of [null, member, { ...route, model: "other" }, { ...route, mode: "fast" },
-    { ...route, ultra: true }, { ...route, persistent: 1, ultra: false }]) {
+    { ...route, ultra: true }, { ...route, persistent: 1 }]) {
     await f.reasoning(invalid, 400);
   }
-  await f.reasoning({ ...route, model: "gpt-other", ultra: true, persistent: false }, 409);
+  await f.reasoning({ ...route, model: "gpt-other", persistent: false }, 409);
   const empty = reasoningFixture(f, { ids: ["auto", "off"] });
-  assert.equal((await f.reasoning(route)).ultraEffort, null);
-  await empty.write(true, false, 409);
+  assert.equal((await f.reasoning(route)).canPersist, false);
+  await empty.write(true, 409);
   f.dispose();
+});
+
+async function sleepFixture(legacy = false) {
+  let source;
+  const tools = legacy ? {
+    register(tool, { when }) {
+      source = { tool, when };
+      return () => { source = undefined; };
+    },
+  } : {
+    include(registry) {
+      source = registry;
+      return () => { source = undefined; };
+    },
+  };
+  const f = await fixture(new Map(), undefined, tools);
+  const { write, snap } = reasoningFixture(f);
+  const agent = f.agents.get(route.sessionId);
+  const list = object => {
+    if (!source) return [];
+    if (!legacy) return source.getAll(object);
+    return source.when({ agent: object, modelSelection: object?.model.current() }) ? [source.tool] : [];
+  };
+  return { ...f, agent, list, source, write, snap };
+}
+
+for (const legacy of [false, true]) {
+  test("sleep is scoped to live Persistent sessions · " + (legacy ? "DSH 0.2" : "DSH 0.3+"), async () => {
+    const f = await sleepFixture(legacy);
+    const { agent, list, source } = f;
+    assert.deepEqual(list(agent), []);
+    await f.write(true);
+    const [tool] = list(agent);
+    assert.equal(tool.name, "codex_sleep");
+    assert.deepEqual(list(), []);
+    assert.deepEqual(list({ ...agent }), []);
+    const other = { ...agent, id: "two" };
+    f.agents.set(other.id, other);
+    assert.deepEqual(list(other), []);
+    if (legacy) {
+      assert.equal(source.when({ agent, modelSelection: { ...route, model: "gpt-other" } }), false);
+    } else {
+      assert.equal(source.get("codex_sleep", agent), tool);
+      assert.equal(source.get("codex_sleep", other), undefined);
+      assert.equal(source.get("wait_agent", agent), undefined);
+      assert.deepEqual(source.getAll({}), []);
+    }
+    for (const change of [{ model: "gpt-other" }, { provider: "second" }, { model: "deepseek" }]) {
+      agent.model.current = () => ({ ...route, ...change });
+      assert.deepEqual(list(agent), []);
+    }
+    agent.model.current = () => route;
+    const exec = { agent, signal: new AbortController().signal };
+    await assert.rejects(tool.execute({ duration_ms: 1 }, { ...exec, agent: other }), /live Persistent/);
+    f.snap.models.getModel = () => ({ api: "openai-completions" });
+    assert.deepEqual(list(agent), []);
+    await assert.rejects(tool.execute({ duration_ms: 1 }, exec), /live Persistent/);
+    f.dispose();
+    assert.deepEqual(list(agent), []);
+  });
+}
+
+test("sleep validates milliseconds, returns one local result and never changes speed", async () => {
+  const f = await sleepFixture();
+  const { agent } = f;
+  await f.send({ ...route, mode: "fast" });
+  await f.write(true);
+  const [tool] = f.list(agent);
+  const exec = { agent, signal: new AbortController().signal };
+  for (const args of [null, {}, { duration_ms: 1, extra: true }, ...[0, -1, 1.1, "100", NaN, Infinity, 43200001]
+    .map(duration_ms => ({ duration_ms }))]) {
+    await assert.rejects(tool.execute(args, exec), /duration_ms/);
+    assert.equal(tool.presentCall(args), undefined);
+  }
+  const args = { duration_ms: 10 };
+  assert.match(tool.presentCall(args).title, /Resting/);
+  assert.equal(tool.presentCall({ duration_ms: 120000 }).title, "Resting · 2 min");
+  assert.equal(tool.presentCall({ duration_ms: 43200000 }).title, "Resting · 12 h");
+  const result = await tool.execute(args, exec);
+  assert.equal(result.reason, "elapsed");
+  assert.ok(Number.isInteger(result.elapsed_ms) && result.elapsed_ms >= 1);
+  assert.deepEqual(JSON.parse(tool.output.render(args, result)[0].text), result);
+  assert.deepEqual(await f.send(route), { mode: "fast" });
+  assert.equal((await f.reasoning(route)).persistent, true);
+  f.dispose();
+});
+
+test("pending or new steering wakes only its live agent and leaves its messages intact", async () => {
+  const f = await sleepFixture();
+  const { agent, ctx } = f;
+  await f.write(true);
+  const [tool] = f.list(agent);
+  const args = { duration_ms: 43_200_000 };
+  const exec = { agent, signal: AbortSignal.timeout(2000) };
+  const input = { id: "pending" };
+  agent.inbox.nextStep.push(input);
+  assert.equal((await tool.execute(args, exec)).reason, "input");
+  assert.equal(agent.inbox.nextStep.pop(), input);
+  const wait = tool.execute(args, exec);
+  await assert.rejects(tool.execute(args, exec), /already resting/);
+  ctx.emit("agent/inbox/inserted", { agent: { ...agent, inbox: { nextStep: [input] } } });
+  agent.inbox.nextTurn = [input];
+  ctx.emit("agent/inbox/inserted", { agent });
+  await assert.rejects(tool.execute(args, exec), /already resting/);
+  agent.inbox.nextStep.push(input);
+  ctx.emit("agent/inbox/inserted", { agent });
+  assert.equal((await wait).reason, "input");
+  assert.deepEqual(agent.inbox.nextStep, [input]);
+  assert.deepEqual(agent.inbox.nextTurn, [input]);
+  f.dispose();
+});
+
+test("turn cancellation, switching off, disposal and unload all clear active timers", async () => {
+  const f = await sleepFixture();
+  const { agent, ctx } = f;
+  const args = { duration_ms: 43_200_000 };
+  await f.write(true);
+  const [tool] = f.list(agent);
+  const ctrl = new AbortController();
+  const wait = tool.execute(args, { agent, signal: ctrl.signal });
+  const reason = new Error("User stopped generation");
+  ctrl.abort(reason);
+  await assert.rejects(wait, e => e === reason);
+  await assert.rejects(tool.execute(args, { agent, signal: ctrl.signal }), e => e === reason);
+  const exec = { agent, signal: AbortSignal.timeout(2000) };
+  const first = tool.execute(args, exec);
+  const other = { ...agent, id: "two" };
+  f.agents.set(other.id, other);
+  await f.reasoning({ ...route, sessionId: other.id, persistent: true });
+  const second = tool.execute(args, { ...exec, agent: other });
+  await f.write(false);
+  assert.equal((await first).reason, "disabled");
+  assert.deepEqual(f.list(agent), []);
+  await assert.rejects(tool.execute(args, exec), /live Persistent/);
+  await assert.rejects(tool.execute(args, { ...exec, agent: other }), /already resting/);
+  ctx.emit("agent/disposed", { agent: other });
+  await assert.rejects(second, /Session disposed/);
+  await f.write(true);
+  const final = tool.execute(args, exec);
+  f.dispose();
+  await assert.rejects(final, /unloaded/);
+  await assert.rejects(tool.execute(args, exec), /live Persistent/);
 });

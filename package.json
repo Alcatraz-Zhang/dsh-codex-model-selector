@@ -2,7 +2,7 @@
   "name": "dsh-codex-model-selector",
   "version": "1.3.0",
   "icon": "./icon.png",
-  "description": "为 DSH 和 DS Bot 提供 Codex 风格的推理滑条、Ultra、Persistent 与 GPT 速度控制，支持 Agent Teams 成员速度。",
+  "description": "为 DSH 和 DS Bot 提供 Codex 风格的推理滑条、Persistent 持续推理与 GPT 速度控制，支持 Agent Teams 成员速度。",
   "license": "MIT",
   "author": "Alcatraz-Zhang",
   "repository": {
@@ -23,7 +23,6 @@
     "model-selector",
     "service-tier",
     "reasoning-effort",
-    "ultra",
     "persistent-reasoning",
     "slider",
     "ui"
