@@ -18,13 +18,39 @@
 | --- | --- |
 | 拖到普通刻度 | 松手后通过 DSH 或 DS Bot 自己的接口保存这个等级。中断手势会撤销预览。 |
 | 拖到 Ultra | 使用模型目录中的多智能体推荐等级。如未指定，优先用 Max，其次用最高的可用手动等级。再选普通刻度即可退出。 |
-| 点 ∞ 开启 Persistent | 滑条锁定并显示 Persistent，闪电依然可用。再次点 ∞ 恢复之前的普通档或 Ultra。 |
+| 点 ∞ 开启 Persistent | 深紫色轨道延伸到 ∞ 下方，∞ 成为最右端的白色圆钮。滑条锁定，闪电依然可用。原地再点一次，恢复之前的普通档或 Ultra。 |
 
 **Ultra** 会在本次模型请求的系统指令中提示模型按需拆分复杂任务，使用 DSH 已开放的子智能体工具。DS Bot 开放 `delegate_work` 时，提示模型把合适的工作交给同组 Bot，并让结果回到当前 Bot。是否委派由模型和宿主权限决定。没有可用工具时，仍使用该模型对应的高推理等级。插件不会自行创建团队或开启权限，也不会把虚拟的 `ultra` 写入普通模型目录。
 
 **Persistent** 使用 OpenAI Responses API 的实验性持续推理协议。当前公开文档以 GPT-6.3 Astra 为例。插件在有手动推理档的 GPT Responses 路由旁提供 ∞，Chat Completions 路由保留 Ultra 和速度控制。插件只读 DSH 的本地模型目录，不向网关发送试探请求。即使看到 ∞，网关或模型也可能拒绝这项功能。
 
 开启后请求包含 `reasoning.experimental.persistent.deadline = "24h"` 和托管的 `clock` 工具，同时省略固定的推理强度。**24 小时是协议规定的时间窗口，任务可以提前结束。** DSH 的权限、取消、空闲超时和上游限制仍然有效。插件不建立后台任务，不循环补发消息。两种模式都可能显著增加 token 用量和费用。
+
+<details>
+<summary>Ultra 和 Persistent 分别会给网关发送什么？</summary>
+
+以支持 `max`、未指定多智能体推荐档的 GPT Responses 路由为例。以下只展示与模式有关的字段，省略原有输入和其他工具。
+
+**Ultra** 的档位映射参考 [Codex 的 resolve_reasoning_effort](https://github.com/openai/codex/blob/main/codex-rs/protocol/src/openai_models/reasoning_effort.rs#L10-L35)。除下方字段外，宿主提供委派工具时，插件还会在本次请求中加入按需并行工作的提示。插件使用 DSH 的工具和权限，未启用 OpenAI 托管的 `multi_agent`。
+
+```json
+{
+  "reasoning": { "effort": "max" }
+}
+```
+
+**Persistent** 遵循 [OpenAI 公开的持续推理 API](https://developers.openai.com/api/docs/guides/persistent-reasoning)。`deadline` 目前只接受 `"24h"`。每次请求只需一个托管时钟，同一轮工具调用之间需要保留模型返回的计时记录。插件省略 `effort`，这与 [Codex 内部的 `"disabled"` 映射](https://github.com/openai/codex/blob/main/codex-rs/protocol/src/openai_models/reasoning_effort.rs#L36-L37) 有区别。
+
+```json
+{
+  "reasoning": { "experimental": { "persistent": { "deadline": "24h" } } },
+  "tools": [{ "type": "clock" }]
+}
+```
+
+两种模式下都可以独立设置速度。实现见 [档位解析与计时记录](lib/reasoning.js) 和 [单次请求处理](lib/bridge.js)。
+
+</details>
 
 ### GPT 速度
 

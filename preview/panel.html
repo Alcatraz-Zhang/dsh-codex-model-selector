@@ -42,11 +42,10 @@ h1{margin:0;font-size:clamp(23px,5vw,32px);letter-spacing:-.04em;line-height:1.2
 .cms-speed:focus,.cms-speed:focus-visible{outline:none;box-shadow:none}
 .cms-speed:active:not(:disabled) svg{transform:scale(.91)}
 .cms-speed:disabled{cursor:default;opacity:.55}
-.ces-inline[data-persistent]{display:grid;grid-template-columns:minmax(0,1fr) 28px;align-items:center;gap:8px}
+.ces-inline[data-persistent]{display:grid;grid-template-columns:minmax(0,1fr) 28px;align-items:center;column-gap:8px}
 .ces-inline[data-persistent]>.ces-error{grid-column:1/-1;white-space:pre-wrap;overflow-wrap:anywhere}
-.cms-persistent{display:grid;place-items:center;width:28px;height:28px;margin-top:2px;border-radius:50%;cursor:pointer;color:var(--bt-ink-2,var(--dsw-alias-label-secondary,#888));touch-action:manipulation}
-.cms-persistent:hover{background:var(--bt-hover,var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,.12)))}
-.cms-persistent[aria-pressed=true]{color:white;background:var(--cms-effort-color,#a855f7)}
+.cms-persistent{grid-area:1/2;z-index:1;display:grid;place-items:center;height:28px;width:28px;padding:0;margin:2px 0 0;border-radius:50%;background:transparent;color:var(--bt-ink-2,var(--dsw-alias-label-secondary,#64676c));cursor:pointer;touch-action:manipulation}
+.cms-persistent[aria-pressed=true]{color:var(--cms-infinity-ink,#5524a6);background:#fff}
 .cms-persistent:focus-visible{outline:2px solid var(--cms-effort-color,#7a7afe);outline-offset:1px}
 .cms-persistent[aria-disabled=true],.ces-track[aria-disabled=true]{cursor:default}
 .cms-persistent[aria-disabled=true]{opacity:.55}
@@ -54,8 +53,6 @@ h1{margin:0;font-size:clamp(23px,5vw,32px);letter-spacing:-.04em;line-height:1.2
 button[role=menuitem]:has(.ces-inline[data-persistent=on]){cursor:default}
 button[role=menuitem]:has(.ces-inline[data-persistent=on])>svg{visibility:hidden}
 [data-ces-preview]:not([data-ces-seat-levels])::before{content:attr(data-ces-preview);display:block;height:0;visibility:hidden;pointer-events:none}
-.ces-inline[data-persistent=on] .ces-visuals{clip-path:inset(0 round 999px)}
-.ces-inline[data-persistent=on] :is(.ces-fill,.ces-energy){background-size:100% 100%}
 .bt-drawer-model:has(>.bt-model-inline>.cms-bot-slot)>.bt-section-title{display:none}
 .bt-model-inline:has(>.cms-bot-slot){position:relative;padding:4px;gap:2px;border-radius:16px;background:var(--bt-card);box-shadow:inset 0 0 0 1px var(--bt-line);isolation:isolate}
 .cms-bot-slot{position:absolute;top:5px;left:4px;z-index:1}.cms-bot-slot:empty{display:none}
@@ -75,7 +72,7 @@ button[role=menuitem]:has(.ces-inline[data-persistent=on])>svg{visibility:hidden
 .bt-effort-bar:has(>.cms-bot-slider:not(:empty)) .bt-effort-head{height:18px;padding:0}
 .bt-effort-bar:has(>.cms-bot-slider:not(:empty)) :is(.bt-effort-label,.bt-effort-val){font-size:13px;line-height:18px;font-weight:450;color:var(--bt-ink)}
 .bt-effort-meta:has(.bt-effort-val[data-ces-preview]) .bt-effort-tag{display:none}
-.cms-bot-slider{min-width:0}.cms-bot-slider:empty{display:none}.cms-bot-slider [data-ces-part=track]{background:var(--bt-hover);overflow:clip;overflow-clip-margin:8px}
+.cms-bot-slider{min-width:0}.cms-bot-slider:empty{display:none}.cms-bot-slider [data-ces-part=track]{background:var(--bt-hover)}
 :is(.bt-effort-label,.bt-section-title):has(>.cms-bot-speed:not(:empty)){display:flex;align-items:center;gap:3px}
 .cms-bot-speed{display:flex;align-items:center;order:-1;height:16px}.cms-bot-speed:empty{display:none}
 .cms-bot-speed .cms-speed{position:static;width:24px;height:24px;margin-left:-3px;pointer-events:auto;color:var(--bt-accent,var(--dsw-alias-state-business-primary,#4d93f8))}
@@ -93,6 +90,7 @@ button[role=menuitem]:has(.ces-inline[data-persistent=on])>svg{visibility:hidden
 [data-staging-editor]:has(.cms-team-speed [aria-busy=true]) [data-plan-approve]{cursor:wait;opacity:.6}
 .ces-inline{--ces-accent:var(--dsw-alias-state-business-primary,var(--dsw-static-blue-450,#4d93f8));box-sizing:border-box;flex-basis:100%;width:100%;min-width:0}
 .ces-track{position:relative;box-sizing:border-box;height:28px;margin-top:2px;border-radius:999px;background:var(--dsw-alias-border-l1,rgba(15,17,21,.08));cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none}
+.ces-track{overflow:clip;overflow-clip-margin:8px}
 .ces-track:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--ces-accent));outline-offset:2px}
 .ces-visuals{position:absolute;inset:0;height:100%;clip-path:inset(0 calc(100% - var(--ces-fill-edge)) 0 0);pointer-events:none}
 .ces-fill{position:absolute;inset:0;border-radius:14px 0 0 14px;background-size:var(--ces-fill-edge) 100%;background-repeat:no-repeat}
@@ -142,6 +140,22 @@ body[data-ds-dark-theme] .ces-star__dot{background:#f5f3ff;box-shadow:0 0 5px rg
 body[data-ds-dark-theme] .ces-set{background:var(--dsw-alias-bg-base,#24262c);color:var(--dsw-alias-label-pri,#e8e9ec)}
 .ces-inline[data-reached-ticks='dim'] .ces-tick[data-on='1']{background:rgba(128,128,128,.30);background:color-mix(in srgb,var(--dsw-alias-label-primary,#0f1115) 26%,transparent)}
 .ces-inline[data-reached-ticks='hidden'] .ces-tick[data-on='1']{display:none}
+.ces-inline[data-ces-modes] :is(.ces-track,.ces-visuals,.ces-fill,.ces-stars,.ces-energy,.ces-knob,.cms-persistent,.ces-star__dot,.ces-tick){corner-shape:round}
+.ces-inline[data-ces-modes]>.ces-track{background:transparent;box-shadow:none}
+.ces-inline[data-persistent]>.ces-track{grid-area:1/1}
+.ces-inline[data-persistent=on]>.ces-track{grid-column:1/-1}
+.ces-inline[data-ces-modes] .ces-track::before{content:'';position:absolute;inset:2px 0;border-radius:999px;corner-shape:round;background:var(--bt-hover,var(--dsw-alias-border-l1,rgba(128,128,128,.10)));pointer-events:none}
+.ces-inline[data-ces-modes] .ces-visuals{inset:2px 0;height:auto}
+.ces-inline[data-ces-modes] :is(.ces-knob,.cms-persistent){box-sizing:border-box;border:1px solid rgb(26 31 41 / 13%);box-shadow:0 1px 2px rgb(0 0 0 / 3%)}
+body[data-ds-dark-theme] .ces-inline[data-ces-modes] .cms-persistent[aria-pressed=false]{border-color:rgb(255 255 255 / 22%)}
+.ces-inline[data-ces-modes] .cms-persistent:hover:not([aria-disabled=true]){border-color:color-mix(in srgb,currentColor 55%,transparent)}
+.ces-inline[data-ces-modes] .ces-energy{background-image:linear-gradient(102deg,#386fff,#918bff 35%,#ad72ff 62%,#682ee0 93%)}
+.ces-inline[data-persistent=on] .ces-energy{background-image:linear-gradient(109deg,#61519d,#875aba 33%,#381959 69%,#43227c)}
+.ces-inline[data-persistent=on] .ces-visuals{clip-path:inset(0 14px 0 0)}
+.ces-inline[data-ces-modes] .ces-energy__sweep{opacity:.28}
+.ces-inline[data-ces-modes][data-shape=dot] .ces-star__dot{background:currentColor;color:rgb(255 255 255 / 86%);box-shadow:var(--ces-speck) 0 -.5px currentColor;scale:.9}
+.ces-inline[data-persistent=on][data-shape=dot] .ces-star__dot{color:rgb(247 240 255 / 54%)}
+@media (prefers-reduced-motion:no-preference){.ces-inline[data-persistent=on] .ces-visuals{transition:clip-path .16s ease-out}}
 .controls{justify-content:center}
 #wire{display:block;text-align:center;font:13px/1.6 ui-monospace,monospace;margin-top:16px;color:var(--dsw-alias-label-secondary)}
 .mode-select{display:flex;gap:2px;background:var(--dsw-alias-bg-layer-2);border-radius:12px;padding:3px;width:max-content;margin:0 auto 18px}
@@ -151,9 +165,6 @@ body[data-ds-dark-theme] .ces-set{background:var(--dsw-alias-bg-base,#24262c);co
 .preview-card[data-panel=bot] .mock-composer,.preview-card[data-panel=bot] #effortRow::after{display:none}
 .preview-card[data-panel=bot] .mock-menu{border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-1);box-shadow:none}
 .mock-menu #mock-reset{width:18px;height:18px;padding:0;border:0;background:var(--dsw-alias-border-l1);border-radius:7px;cursor:pointer;color:inherit}
-.mock-menu .cms-persistent{border:none;background-color:transparent;padding:0}
-.mock-menu .cms-persistent[aria-pressed=true]{background-color:var(--cms-effort-color)}
-.mock-menu .cms-persistent:hover{box-shadow:0 0 0 2px var(--dsw-alias-border-l2)}
 #effortRow:has([data-persistent=on])::after{visibility:hidden}
 #wire{min-height:1.6em;overflow-wrap:anywhere}
 #request{display:block;margin:4px 0 0;text-align:center;font-size:13px;color:var(--dsw-alias-label-secondary)}
@@ -246,6 +257,10 @@ function nextSpeed(mode) {
       return SPEEDS[(SPEEDS.indexOf(mode) + 1) % SPEEDS.length];
     }
 
+function persistentLabel(on) {
+      return on ? "关闭 Persistent，恢复之前的推理等级" : "Persistent · 持续推理，最长 24 小时，可能增加费用";
+    }
+
 function clamp01(value) {
       if (!(value > 0)) return 0; // 同时挡住 NaN
       return value > 1 ? 1 : value;
@@ -294,7 +309,8 @@ function fillChannelsFor(pct, palette) {
       return mixColor(mid, end, (t - ENERGY_END) / (1 - ENERGY_END));
     }
 
-function levelColorsFor(pct, level, palette) {
+function levelColorsFor(pct, level, palette, persistent) {
+      if (persistent && !palette) return { text: "light-dark(#5524a6,#c5a6ff)", glow: "85,36,166" };
       var channels = palette ? fillChannelsFor(pct, palette) : mixColor(COLOR_BLUE, COLOR_TEXT_VIOLET, energyFor(pct));
       return { text: isOffLevel(level) ? "" : rgbOf(channels), glow: palette ? channels.join(",") : "168,85,247" };
     }
@@ -380,6 +396,11 @@ function setStarRate(star, rate) {
     }
 
 function starSlot(el, dot, index) {
+      // Each small speck shares its dot's motion, with a fixed offset and
+      // no extra elements or per-frame updates.
+      var x = Math.round(52 * starHash01(index, 83)) - 26;
+      var y = Math.round(9 * starHash01(index, 101)) + 3;
+      cssVariable(dot, "--ces-speck", x + "px " + (PARTICLES[index].y < 50 ? y : -y) + "px");
       return {
         el: el, dot: dot, index: index, rank: index, lap: 0,
         band: Math.min(3, Math.floor((PARTICLES[index].y - 8) / 21)),
@@ -1149,9 +1170,7 @@ host.appendChild(track);
 var infinity = document.createElement("button");
 infinity.type = "button";
 infinity.className = "cms-persistent";
-infinity.setAttribute("aria-label", "Persistent");
-infinity.title = "Persistent · 最长 24 小时";
-infinity.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><path d="' + INFINITY_PATH + '"/></svg>';
+infinity.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5"><path d="' + INFINITY_PATH + '"/></svg>';
 infinity.addEventListener("click", function () {
   if (activePointerId !== null || !canPersist()) return;
   persistent = !persistent;
@@ -1205,6 +1224,7 @@ function applyAppearance() {
   var settings = readSettings();
   syncParticleEffects(parts, settings);
   palette = paletteFor(settings);
+  host.style.setProperty("--cms-infinity-ink", palette ? "color-mix(in srgb," + settings.endColor + " 70%,black)" : "");
   host.dataset.shape = settings.particleShape;
   host.dataset.motion = settings.motion === "smooth" ? "smooth" : settings.motion === "quick" ? "concise" : "full";
   host.dataset.reachedTicks = settings.reachedTicks;
@@ -1234,10 +1254,10 @@ function render(pct, time) {
   var strength = energyFor(shownPct);
   paintPosition(parts, shownPct, levels.length, palette, time);
   var colorPct = palette && !persistent ? pctFromIndex(index, levels.length) : shownPct;
-  var colors = levelColorsFor(colorPct, shown, palette);
+  var colors = levelColorsFor(colorPct, shown, palette, persistent);
   card.style.setProperty("--cms-effort-color", palette || !colors.text ? valueColorFor(shownPct, null, palette) : colors.text);
   host.style.setProperty("--ces-glow", colors.glow);
-  row.style.boxShadow = strength > 0 ? "inset 0 0 0 1px rgba(" + colors.glow + "," + (0.16 + 0.34 * strength).toFixed(2) + ")" : "";
+  row.style.boxShadow = current !== "demo" && strength > 0 ? "inset 0 0 0 1px rgba(" + colors.glow + "," + (0.16 + 0.34 * strength).toFixed(2) + ")" : "";
   setEffortText(valueSpan, shown.name, activePointerId !== null);
   valueSpan.style.color = colors.text;
   setEffortText(seatEffortSpan, shown.name, activePointerId !== null);
@@ -1406,6 +1426,7 @@ track.addEventListener("keydown", function (event) {
 
 function syncMode() {
   if (!canPersist()) persistent = false;
+  host.toggleAttribute("data-ces-modes", current === "demo");
   if (canPersist()) {
     host.dataset.persistent = persistent ? "on" : "off";
     if (!infinity.isConnected) host.appendChild(infinity);
@@ -1414,6 +1435,8 @@ function syncMode() {
     delete host.dataset.persistent;
   }
   infinity.setAttribute("aria-pressed", String(persistent));
+  infinity.title = persistentLabel(persistent);
+  infinity.setAttribute("aria-label", infinity.title);
   track.setAttribute("aria-disabled", String(persistent));
   track.tabIndex = persistent ? -1 : 0;
   reset.hidden = surface !== "bot";

@@ -61,7 +61,7 @@ function extractConstants(text, names) {
 }
 
 const { fns, particles } = extractFunctions([
-  "speedIcon", "speedLabel", "nextSpeed",
+  "speedIcon", "speedLabel", "nextSpeed", "persistentLabel",
   "clamp01",
   "pctFromIndex",
   "indexFromPct",
@@ -248,9 +248,6 @@ ${css}
 .preview-card[data-panel=bot] .mock-composer,.preview-card[data-panel=bot] #effortRow::after{display:none}
 .preview-card[data-panel=bot] .mock-menu{border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-1);box-shadow:none}
 .mock-menu #mock-reset{width:18px;height:18px;padding:0;border:0;background:var(--dsw-alias-border-l1);border-radius:7px;cursor:pointer;color:inherit}
-.mock-menu .cms-persistent{border:none;background-color:transparent;padding:0}
-.mock-menu .cms-persistent[aria-pressed=true]{background-color:var(--cms-effort-color)}
-.mock-menu .cms-persistent:hover{box-shadow:0 0 0 2px var(--dsw-alias-border-l2)}
 #effortRow:has([data-persistent=on])::after{visibility:hidden}
 #wire{min-height:1.6em;overflow-wrap:anywhere}
 #request{display:block;margin:4px 0 0;text-align:center;font-size:13px;color:var(--dsw-alias-label-secondary)}
@@ -437,9 +434,7 @@ host.appendChild(track);
 var infinity = document.createElement("button");
 infinity.type = "button";
 infinity.className = "cms-persistent";
-infinity.setAttribute("aria-label", "Persistent");
-infinity.title = "Persistent · 最长 24 小时";
-infinity.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><path d="' + INFINITY_PATH + '"/></svg>';
+infinity.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5"><path d="' + INFINITY_PATH + '"/></svg>';
 infinity.addEventListener("click", function () {
   if (activePointerId !== null || !canPersist()) return;
   persistent = !persistent;
@@ -493,6 +488,7 @@ function applyAppearance() {
   var settings = readSettings();
   syncParticleEffects(parts, settings);
   palette = paletteFor(settings);
+  host.style.setProperty("--cms-infinity-ink", palette ? "color-mix(in srgb," + settings.endColor + " 70%,black)" : "");
   host.dataset.shape = settings.particleShape;
   host.dataset.motion = settings.motion === "smooth" ? "smooth" : settings.motion === "quick" ? "concise" : "full";
   host.dataset.reachedTicks = settings.reachedTicks;
@@ -522,10 +518,10 @@ function render(pct, time) {
   var strength = energyFor(shownPct);
   paintPosition(parts, shownPct, levels.length, palette, time);
   var colorPct = palette && !persistent ? pctFromIndex(index, levels.length) : shownPct;
-  var colors = levelColorsFor(colorPct, shown, palette);
+  var colors = levelColorsFor(colorPct, shown, palette, persistent);
   card.style.setProperty("--cms-effort-color", palette || !colors.text ? valueColorFor(shownPct, null, palette) : colors.text);
   host.style.setProperty("--ces-glow", colors.glow);
-  row.style.boxShadow = strength > 0 ? "inset 0 0 0 1px rgba(" + colors.glow + "," + (0.16 + 0.34 * strength).toFixed(2) + ")" : "";
+  row.style.boxShadow = current !== "demo" && strength > 0 ? "inset 0 0 0 1px rgba(" + colors.glow + "," + (0.16 + 0.34 * strength).toFixed(2) + ")" : "";
   setEffortText(valueSpan, shown.name, activePointerId !== null);
   valueSpan.style.color = colors.text;
   setEffortText(seatEffortSpan, shown.name, activePointerId !== null);
@@ -694,6 +690,7 @@ track.addEventListener("keydown", function (event) {
 
 function syncMode() {
   if (!canPersist()) persistent = false;
+  host.toggleAttribute("data-ces-modes", current === "demo");
   if (canPersist()) {
     host.dataset.persistent = persistent ? "on" : "off";
     if (!infinity.isConnected) host.appendChild(infinity);
@@ -702,6 +699,8 @@ function syncMode() {
     delete host.dataset.persistent;
   }
   infinity.setAttribute("aria-pressed", String(persistent));
+  infinity.title = persistentLabel(persistent);
+  infinity.setAttribute("aria-label", infinity.title);
   track.setAttribute("aria-disabled", String(persistent));
   track.tabIndex = persistent ? -1 : 0;
   reset.hidden = surface !== "bot";
