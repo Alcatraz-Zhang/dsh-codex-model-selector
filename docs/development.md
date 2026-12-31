@@ -43,7 +43,7 @@ UI 在原生档位之后增加一个本地位置，按两个圆心的中点区�
 
 ## 来源与许可证
 
-- 最初基于 [Microqian2th/dsh-codex-effort-slider](https://github.com/Microqian2th/dsh-codex-effort-slider) 2.0.4 开发。开发分支已同步至 [2.0.8](https://github.com/Microqian2th/dsh-codex-effort-slider/tree/5039272693cabb4e9ad666e9029df057ca31f21f)，沿用并适配了滑条、设置、粒子动效、预览素材、安装和测试工具。
+- 最初基于 [Microqian2th/dsh-codex-effort-slider](https://github.com/Microqian2th/dsh-codex-effort-slider) 2.0.4 开发。本插件 1.6.0 已同步至 [2.0.8](https://github.com/Microqian2th/dsh-codex-effort-slider/tree/5039272693cabb4e9ad666e9029df057ca31f21f)，沿用并适配了滑条、设置、粒子动效、预览素材、安装和测试工具。
 - 请求适配与宿主通信参考并改编自 [tlsneo/dsh-gpt-fastmode](https://github.com/tlsneo/dsh-gpt-fastmode) 0.3.0。这里的 Fast 直接发送 `fast`，不映射为 `priority`。
 - 闪电外观参考 [ChatGPT Learn 的速度选择器](https://learn.chatgpt.com/docs/agent-configuration/speed)。本项目是独立社区插件。
 

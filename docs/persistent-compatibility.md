@@ -56,7 +56,7 @@ DSH 通常不提供 Codex 的模型目录信息。本插件在缺少有效预算
 
 DSH 的 [pi-ai 适配器](https://unpkg.com/@deepseek-ai/dsh-llm-pi-ai@0.4.0-rc.2/src/adapter.ts)在发请求前校验档位。无条件传 `max` 可能在本地触发 `UNSUPPORTED_REASONING_EFFORT`。自 `1.5.1` 起，所有 Chat Completions 和除 GPT-6.3 Astra 之外的 Responses 路由都从[模型目录](https://unpkg.com/@deepseek-ai/dsh-llm-pi-ai@0.4.0-rc.2/src/models.ts)选择最高有效手动档，只替换这次调用的 `reasoningEffort`，由 pi-ai 处理供应商映射。Chat 的工作指令随首条系统消息发送，时间预算续期时才更新窗口时间，避免每次工具返回都改动开头的时间戳。
 
-合入原滑条 2.0.8 后，开发分支的滑条与请求适配都按强度排列已知档位。即使目录按 `high, low, medium` 返回，∞ 也会选 `high`。供应商自定义档位保留原位置，例如 `high, low, expert` 排序后为 `low, high, expert`，∞ 会使用最右侧的 `expert`。这不会改动 DSH 的模型目录或已保存的手动档位。
+从 `1.6.0` 起，滑条与请求适配都按强度排列已知档位。即使目录按 `high, low, medium` 返回，∞ 也会选 `high`。供应商自定义档位保留原位置，例如 `high, low, expert` 排序后为 `low, high, expert`，∞ 会使用最右侧的 `expert`。这不会改动 DSH 的模型目录或已保存的手动档位。
 
 以下结果来自 DSH `0.4.0-rc.2` 和 pi-ai `1.12.0` 内置模型的离线请求截取。每一项都与同一模型手选最高档的请求做了比较。没有访问付费服务。
 

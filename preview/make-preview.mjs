@@ -183,6 +183,10 @@ const constantNames = [
   "COLOR_TEXT_VIOLET",
 ];
 const { values: constants, source: constantsSource } = extractConstants(source, constantNames);
+const manifest = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
+if (manifest.version !== constants.PLUGIN_VERSION) {
+  throw new Error("package.json 与客户端的版本号不一致");
+}
 const css = extractCss(source, constantsSource);
 if (constants.KNOB_SIZE !== constants.TRACK_HEIGHT) {
   throw new Error("产物里旋钮直径 ≠ 轨道高度（用户要求「与滑条同宽」）");
@@ -233,6 +237,7 @@ const styleCards = constants.SETTINGS_SCHEMA.find(item => item.key === "particle
   '"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><b>' + label + '</b></button>').join("");
 const layout = readFileSync(studio("layout.html"), "utf8")
   .replace("@icon@", inline(join(ROOT,"icon.png"), "png"))
+  .replace("@version@", manifest.version)
   .replace("@styles@", styleCards);
 const studioCSS = readFileSync(studio("studio.css"), "utf8").replace("@sky@", inline(studio("studio-sky.webp")));
 const controls = readFileSync(studio("controls.js"), "utf8");

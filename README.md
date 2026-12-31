@@ -6,11 +6,7 @@
 
 在 DSH「插件 → 添加插件」里输入 `dsh-codex-model-selector`，安装并启用。无需修改网关配置。已安装原版滑条或 GPT Fast Mode 的用户，请先停用它们。
 
-**想试双向拖动 ∞？** npm 版 `1.5.3` 仍需点击切换。在同一安装框填入下面的地址即可安装开发版。
-
-```text
-github:Alcatraz-Zhang/dsh-codex-model-selector#feature/codex-model-selector
-```
+**1.6.0 新增双向拖动 ∞。** 已安装的用户可在「已安装插件 → Codex 模型选择器 → 版本」中点击「重新检查」，选择更新并重启 DSH。
 
 ## 怎么用
 

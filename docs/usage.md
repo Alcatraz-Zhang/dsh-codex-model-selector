@@ -144,7 +144,7 @@ DSH 常用的无状态 Responses 请求会在 `input` 中附加本轮工作指�
 
 ## 安装
 
-`1.5.3` 移除了与经典 Agent 原生 Goal 规则冲突的提示，保留 `1.5.2` 的本轮自查和 Sleep 等待保护。升级会保留已有的 ∞ 开关、原始推理档、速度偏好和外观设置。尚未发布到 npm 的版本请用本地安装包试用。
+`1.6.0` 支持在经典 Agent 和 DS Bot 里直接拖入或拖出 ∞。升级会保留原始推理档、Persistent 状态、速度和外观偏好。滚轮换档、跨模型沿用档位和增强粒子动效默认关闭，可在滑条设置中单独开启。
 
 已通过 npm 安装的用户，在「已安装插件 → Codex 模型选择器 → 版本」点击「重新检查」，选择新版本并点击「更新」，按提示重启 DSH。从 Git 分支切换到 npm 时，先卸载分支版选择器，再用下方包名安装。
 
@@ -173,7 +173,7 @@ dsh plugin --profile web add dsh-codex-model-selector
 在桌面版中解压 ZIP，在「添加插件」中填入包含 `package.json` 的插件目录绝对路径。DSH Web 可以直接安装本地 npm 压缩包。将下面的路径换成实际下载位置。
 
 ```sh
-dsh plugin --profile web add /path/to/dsh-codex-model-selector-1.5.3.tgz
+dsh plugin --profile web add /path/to/dsh-codex-model-selector-1.6.0.tgz
 ```
 
 要试用独立分支上的代码，在「添加插件」中粘贴以下完整地址，保留 `#` 后的分支名。
