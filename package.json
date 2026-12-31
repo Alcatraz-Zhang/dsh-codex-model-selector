@@ -1,9 +1,9 @@
 {
   "name": "dsh-codex-model-selector",
-  "version": "1.5.1",
+  "version": "1.5.2",
   "icon": "./icon.png",
   "description": "为 DSH 和 DS Bot 提供 Codex 风格的推理滑条、本地 Persistent 模式与 GPT 速度控制，支持 Agent Teams 成员速度。",
-  "license": "MIT",
+  "license": "(MIT AND Apache-2.0)",
   "author": "Alcatraz-Zhang",
   "repository": {
     "type": "git",
@@ -47,6 +47,8 @@
     "install.cmd",
     "pack-dist.ps1",
     "LICENSE",
+    "LICENSES/Apache-2.0.txt",
+    "NOTICE",
     "test",
     "preview/make-preview.mjs",
     "preview/panel.html",

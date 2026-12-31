@@ -8,6 +8,7 @@ import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { installBridge } from "../lib/bridge.js";
 import { createSleepTool } from "../lib/sleep.js";
+import "./goal.integration.mjs";
 
 const root = process.argv[2];
 const load = path => import(pathToFileURL(path).href);
@@ -150,7 +151,9 @@ for (const [protocol, id, codex = false] of [
     choice = { persistent: true };
     const work = await capture(prepared, request);
     const context = JSON.stringify(responses ? work.input : work.messages);
-    assert.match(context, /<persistent_mode>.*verify the outcome/);
+    assert.match(context, /<persistent_mode>.*achieved and verified.*keep going.*negligible improvement/);
+    assert.equal(context.match(/<persistent_mode>/g)?.length, 1);
+    assert.doesNotMatch(context, /update_up_next|send_message_to_user_async/);
     assert.doesNotMatch(context, /codex_sleep|codex_curr_time/);
     if (codex) {
       speed = "ultrafast";

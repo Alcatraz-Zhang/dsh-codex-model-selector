@@ -1,0 +1,13 @@
+DSH Codex Model Selector
+
+OpenAI Codex
+Copyright 2025 OpenAI
+
+lib/persistent-instructions.js contains an adaptation of the GPT-6.3 Astra
+persistent_instructions from the OpenAI Codex model catalog.
+https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/models-manager/models.json#L87
+The changes cover DSH's turn scope, permissions, time budget, Goal handling,
+available tools and communication. This file is licensed under the Apache
+License, Version 2.0. See LICENSES/Apache-2.0.txt.
+
+The remaining plugin code retains the MIT license and attributions in LICENSE.

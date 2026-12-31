@@ -6,7 +6,7 @@
 
 截图里的速度与推理等级可以自由组合。下载 [交互预览](preview/panel.html) 后用浏览器打开，可离线切换两种界面和深浅色主题，试用不同模型的刻度。预览不会连接模型或产生费用。
 
-[安装](#安装) · [DS Bot](#ds-bot-详情面板) · [Agent Teams](#agent-teams-计划审查) · [同类插件与兼容性](docs/persistent-compatibility.md) · [开发与验证](#开发与验证) · [MIT 许可证](LICENSE)
+[安装](#安装) · [DS Bot](#ds-bot-详情面板) · [Agent Teams](#agent-teams-计划审查) · [同类插件与兼容性](docs/persistent-compatibility.md) · [开发与验证](#开发与验证) · [来源与许可证](#来源与许可证)
 
 ## 使用
 
@@ -18,11 +18,15 @@
 
 ### Persistent 如何推进任务
 
-**∞ 适合需要多步完成、反复验证的任务。** 插件参考[开源 Codex 的本地实现](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/core/src/context/world_state/persistent_mode.rs)，在请求里加入[本轮工作指令](lib/persistent-mode.js)。简单问题直接回答。处理复杂任务时，指令要求模型跟踪目标和约束，遇到障碍查明原因、尝试其他可行办法，交付前逐项验证。对开放性任务，还要检验关键假设，找出并改善初稿中的薄弱环节。
+**∞ 适合需要多步完成、反复验证的任务。** 插件在请求中加入[本轮工作指令](lib/persistent-instructions.js)，其中的 Persistence 和 Follow-through 两节保留了 [Codex 公开模型目录中 GPT-6.3 Astra 的原文](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/models-manager/models.json#L87)。模型在交付前要对照目标验证结果，并设想用户此时只说一句「继续」时还能做什么。如果还有实质改进，就在本轮继续执行并复查。
 
 例如，让 Agent 修复一次升级引入的回归，它应先复现问题，再定位原因、修复、补测试，最后检查相关功能是否仍然正常。让它比较几种技术方案，它应核实依据、查找反例，再根据实际约束调整建议。只有在依赖外部结果且手头没有其他可推进的工作时，才需要等待。
 
-模型沿用 DSH 的权限、工具范围和 Bot 人格。指令能引导模型继续工作，但无法保证完成质量。插件不发起额外的验收请求，不创建或接管 DSH Goal。若模型提交最终回答，本轮即结束。模型和网关按实际请求计费，持续执行可能显著增加用量。
+模型沿用 DSH 的权限、工具范围和 Bot 人格。自查由当前模型完成，效果取决于模型。插件不会补发「继续」、调用第二个模型验收或自动创建 Goal。模型和网关按实际请求计费，较长的指令和持续执行可能增加用量。
+
+**与已有 Goal 一起使用**　当滑条显示 **Resting** 时，本轮会保持运行，原生 Goal 不会因空闲而提前续轮。DS Bot 把脚本转到后台时同样有效。等待到期后由 DSH 正常接续，插件不改写 Goal 的状态或轮数。中途手动暂停的 Goal 会保持暂停。
+
+这项保护只在实际调用 `codex_sleep` 期间生效。如果模型只回复「稍后再看」就结束本轮，仍处于激活状态的 Goal 可能立即续轮。关闭 ∞ 只结束本插件的等待。要暂停 Goal，可使用 `/goal pause`。
 
 ### ∞ 如何选择推理档位
 
@@ -44,7 +48,7 @@ DSH 和 pi-ai 负责把手动档转换成供应商参数。只支持开关的模
 
 **时间预算** 从这轮首次启用 Persistent 的请求算起。DSH 未提供模型时间配置时，本插件参照 [Codex 的长任务测试](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/core/tests/suite/snapshots/all__suite__scenarios__persistent_deadline_refreshes_during_an_unattended_turn.snap) 给出 24 小时预算。仍在运行的任务满 12 小时后，下次模型请求会从当时起刷新一次预算。中间跨过几个周期也只刷新一次。模型可以提前完成。刷新不会发起请求、唤醒空闲会话或重启 DSH，24 小时也不构成总时长或费用上限。
 
-模型可在当前轮内等待构建、部署或实验结束。计时本身不请求模型，恢复工作时仍会消耗用量。若会话已有独立的 DSH Goal，目标仍可能在本轮结束后自动续轮。需要时可用 `/goal pause` 暂停它。
+模型可在当前轮内等待构建、部署或实验结束。计时本身不请求模型，恢复工作时仍会消耗用量。
 
 - **读时间**　DSH 的 `codex_curr_time({})` 返回本机 UTC 时间。Responses 会在请求中随消息附上时间提醒，Chat Completions 会标注当前预算窗口起点和截止时间。需要准确的当前时间时调用本地时钟。
 - **等任务**　DSH 已有 `wait_agent`（10 秒至 1 小时）和 `job_output`，分别适合等收件箱消息和已有后台任务。DS Bot 可能隐藏 `wait_agent`。插件保持宿主的工具权限。
@@ -133,7 +137,7 @@ Ultrafast 再点一次回到 Standard，清除当前组合的速度设置。DSH 
 
 ## 安装
 
-`1.5.1` 修正了 `1.5.0` 对 GPT 模型的判断。只有 GPT-6.3 Astra 的 Responses 路由使用 `disabled`，其他适用模型使用 DSH 目录最高档。升级会保留已有的 ∞ 开关、原始推理档、速度偏好和外观设置。相同会话、供应商和模型 ID 切换协议后，按新协议选择请求参数。尚未发布到 npm 的版本请用本地安装包试用。
+`1.5.2` 引入 Codex 的持续执行与自查指令，修复后台等待时 Goal 可能提前续轮的问题。沿用 `1.5.1` 的模型判断和推理参数。升级会保留已有的 ∞ 开关、原始推理档、速度偏好和外观设置。尚未发布到 npm 的版本请用本地安装包试用。
 
 已通过 npm 安装的用户，在「已安装插件 → Codex 模型选择器 → 版本」点击「重新检查」，选择新版本并点击「更新」，按提示重启 DSH。从 Git 分支切换到 npm 时，先卸载分支版选择器，再用下方包名安装。
 
@@ -162,7 +166,7 @@ dsh plugin --profile web add dsh-codex-model-selector
 在桌面版中解压 ZIP，在「添加插件」中填入包含 `package.json` 的插件目录绝对路径。DSH Web 可以直接安装本地 npm 压缩包。将下面的路径换成实际下载位置。
 
 ```sh
-dsh plugin --profile web add /path/to/dsh-codex-model-selector-1.5.1.tgz
+dsh plugin --profile web add /path/to/dsh-codex-model-selector-1.5.2.tgz
 ```
 
 要试用独立分支上的代码，在「添加插件」中粘贴以下完整地址，保留 `#` 后的分支名。
@@ -184,7 +188,7 @@ github:Alcatraz-Zhang/dsh-codex-model-selector#feature/codex-model-selector
 | 命令 | 用途 |
 | --- | --- |
 | `npm test` | 运行客户端、宿主存储、请求、等待与取消测试，不访问供应商 |
-| `npm run test:dsh -- /path/to/host` | 加载指定项目的 DSH 工具库、适配器和 pi-ai，离线验证流式工具续接、插话、本地时钟、冲突保护、两种协议的实际序列化和错误传递。需要 Node.js 22.14 或更新版本。 |
+| `npm run test:dsh -- /path/to/host` | 使用已安装的 DSH 适配器、pi-ai、Cordis 和 Goal 调度器，离线检查两种协议、工具续接、错误传递、等待到期和手动暂停。需要 Node.js 22.14 或更新版本。可再传入解包后的 `ds-bot` 目录，测试后台脚本管理器。 |
 | `npm run preview` | 生成可直接用浏览器打开的 `preview/panel.html`，模拟速度参数和模型切换 |
 | `pwsh -NoProfile -File test/install-upgrade.ps1` | 在临时 profile 验证安装、跨目录升级和卸载 |
 | `npm run pack` | 在 Windows PowerShell 中生成 `dist/` 下的安装包 |
@@ -209,7 +213,7 @@ Agent Teams 在批准计划时才创建成员会话。本插件在计划审查�
 
 - [Codex 模型与推理等级](https://learn.chatgpt.com/docs/models) 和 [Persistent 模式交互](https://learn.chatgpt.com/docs/long-running-work)
 - [Codex 的请求参数](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/core/src/client.rs#L1361-L1380)、[时间预算更新](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/core/src/session/time_reminder.rs#L424-L448)、[本地时钟](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/core/src/tools/handlers/current_time.rs)和[等待工具](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/core/src/tools/handlers/sleep.rs)
-- [Codex 持续模式指令的启停](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/core/src/context/world_state/persistent_mode.rs) 和 [公开提示模板](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/prompts/templates/persistent_mode.md)。本插件采用自行编写的 DSH 专用指令。
+- [Codex 持续模式指令的启停](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/core/src/context/world_state/persistent_mode.rs) 和 [DSH 中的适配说明](docs/persistent-compatibility.md)。
 - [DSH 原生等待工具](https://github.com/deepseek-ai/deepseek-harness/blob/main/packages/subagent/tool-subagent-control/src/wait-agent.ts) 和 [智能体团队协作](https://github.com/deepseek-ai/deepseek-harness/blob/main/packages/team/tool-agent-team/src/index.ts)
 
 ## 来源与许可证
@@ -218,4 +222,4 @@ Agent Teams 在批准计划时才创建成员会话。本插件在计划审查�
 - 请求适配与宿主通信参考并改编自 [tlsneo/dsh-gpt-fastmode](https://github.com/tlsneo/dsh-gpt-fastmode) 0.3.0。这里的 Fast 直接发送 `fast`，不映射为 `priority`。
 - 闪电外观参考 [ChatGPT Learn 的速度选择器](https://learn.chatgpt.com/docs/agent-configuration/speed)。本项目是独立社区插件。
 
-两个上游项目均采用 MIT 许可证。版权声明与许可全文见 [LICENSE](LICENSE)，原滑条贡献记录见 [CONTRIBUTORS.md](CONTRIBUTORS.md)。
+两个上游插件与本项目的插件代码沿用 [MIT 许可证](LICENSE)，原滑条贡献记录见 [CONTRIBUTORS.md](CONTRIBUTORS.md)。[持续模式指令文件](lib/persistent-instructions.js)改编自 OpenAI Codex 的公开模型目录，遵循 [Apache-2.0](LICENSES/Apache-2.0.txt)，版权与修改说明见 [NOTICE](NOTICE)。

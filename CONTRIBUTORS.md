@@ -39,4 +39,4 @@
 | **Ladersbt** | #28：彩环被描到别的按钮上 ✓ |
 | **Dobby-IF** | #29：升级说明确认 ✓ |
 
-本项目与两个上游项目均采用 [MIT 许可证](LICENSE)。
+本插件与两个上游插件的代码沿用 [MIT 许可证](LICENSE)。[Persistent 指令](lib/persistent-instructions.js)改编自 [OpenAI Codex](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/models-manager/models.json#L87)，单独遵循 [Apache-2.0](LICENSES/Apache-2.0.txt)。来源和修改说明见 [NOTICE](NOTICE)。

@@ -20,13 +20,17 @@
 
 [Codex 的选择器](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/tui/src/model_catalog.rs#L111-L117)检查每个模型声明的推理档。该提交[内置目录](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/models-manager/models.json#L4-L76)里有 15 个模型，只有 `gpt-6.3-astra` 列出了 `persistent`。[官方操作说明](https://learn.chatgpt.com/docs/long-running-work)也指定 GPT-6.3 Astra。其他模型即使包含持续执行提示文本，也不能据此判断支持这个协议。
 
-DSH 目录通常只告诉插件有哪些手动档位。为避免把 `disabled` 发给普通 GPT，`1.5.1` 对 Responses 和 Azure Responses 路由只匹配完整 ID 或最后一个 `/` 后的 `gpt-6.3-astra`，忽略大小写。其他符合条件的路由使用本地持续执行指令和 DSH 最高档。这个规则只控制请求参数，不限制其他模型的 ∞，也不改变闪电的 `/gpt/i` 规则。
+DSH 目录通常只告诉插件有哪些手动档位。为避免把 `disabled` 发给普通 GPT，从 `1.5.1` 起，Responses 和 Azure Responses 路由只匹配完整 ID 或最后一个 `/` 后的 `gpt-6.3-astra`，忽略大小写。其他符合条件的路由使用本地持续执行指令和 DSH 最高档。这个规则只控制请求参数，不限制其他模型的 ∞，也不改变闪电的 `/gpt/i` 规则。
+
+从 `1.5.2` 起，[随包提供的指令](../lib/persistent-instructions.js)来自上述提交的 [GPT-6.3 Astra 模型配置](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/models-manager/models.json#L87)。取 `model_messages.persistent_instructions` 中的 Persistence 与 Follow-through 两节，保留原文并清理行尾空格。更新时应按模型 ID 重新核对这两节及其前后的运行环境要求。来源与许可见 [NOTICE](../NOTICE)。
+
+插件按当前轮注入指令，保留原有 Bot 人格、语言、工具权限和审批规则。时间预算由宿主配置决定，工具提示按请求中可见的声明生成。插件不要求调用 Codex 专有的进度工具，也不执行网关提供的指令文本。模型自查时假设用户说了「继续」，不会真的向会话写入这条消息。
 
 | Codex 的公开实现 | 本插件的适配 |
 | --- | --- |
 | [Persistent 请求映射](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/protocol/src/openai_models/reasoning_effort.rs#L36-L37) | 仅 GPT-6.3 Astra 的 Responses 路由使用这项映射。请求使用 `reasoning.effort = "disabled"`，不发托管 `clock`、实验性 `reasoning.experimental.persistent` 或与之冲突的固定档位。 |
 | [推理上下文](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/core/src/client.rs#L1375-L1380)和[并行工具设置](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/core/src/client.rs#L1557) | 本地模型明确声明 `use_responses_lite: true` 或 `useResponsesLite: true` 时，才额外写入 `context: "all_turns"` 并关闭并行工具调用。插件不启用 Lite 传输，不模拟 Codex 客户端请求头。 |
-| [本轮指令与截止时间更新](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/core/src/context/world_state/persistent_mode.rs) | 本轮首次请求使用自行编写的 DSH 指令，保留 Bot 人格和权限。只提示当前可用的工具。新预算生效时只追加替换截止时间的说明。 |
+| [本轮指令与截止时间更新](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/core/src/context/world_state/persistent_mode.rs) | Chat Completions 将指令附在首条系统或开发者消息中。无状态 Responses 使用开发者消息，存储型 Responses 使用当次 `instructions`。同一请求中只注入一份。 |
 | [时钟](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/core/src/tools/handlers/current_time.rs)和[睡眠](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/core/src/tools/handlers/sleep.rs) | 将 `clock.curr_time` 和 `clock.sleep` 适配为 DSH 函数 `codex_curr_time`、`codex_sleep`。时钟用 `YYYY-MM-DD HH:MM:SS UTC` 格式。等待返回 `elapsed_ms` 与 `reason`。插话唤醒，关闭 ∞ 结束等待，停止或卸载清理计时器。 |
 | [时间提醒](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/core/src/context/current_time_reminder.rs)与[续期逻辑](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/core/src/session/time_reminder.rs#L416-L474) | 无状态请求在初次及后续有新输入的模型步骤附加本地时间，两次提醒至少相隔一秒。用上一段输入的摘要定位旧提示。压缩或工具可见性变化时重建提示，沿用本轮预算。提醒和续期均不单独发起请求。 |
 | [模型时间配置](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/protocol/src/openai_models.rs#L703-L721) | 读取 `model_messages.persistent_turn_budget` 下的正整数 `budget_seconds`。给定预算后，`refresh_interval_seconds` 缺省、为空或为零会固定截止时间。仅使用数值，忽略网关提供的提示文本与截止时间模板。 |
@@ -66,7 +70,20 @@ DSH 的 [pi-ai 适配器](https://unpkg.com/@deepseek-ai/dsh-llm-pi-ai@0.4.0-rc.
 
 最高档只代表当前路由向 DSH 声明的上限。网关可能把同一 ID 分配给不同模型。尤其是 `auto/auto/gpt-6.3-astra` 的 Responses 路由仍会走 `disabled` 分支，插件看不到下一跳，无法保证第三方模型的实际思考行为。
 
-DSH 的 [Goal Round Driver](https://unpkg.com/@deepseek-ai/dsh-goal-round-driver@0.4.0-rc.2/src/index.ts)在会话空闲、目标仍为 `active` 且 `armed`、没有竞争输入、子任务和轮数等条件允许时安排下一轮。阻塞式等待期间会话仍在工作。如果模型先提交最终回答而目标继续生效，驱动器可能马上续轮。**关闭 ∞ 不会暂停独立的 Goal。**
+## 已有 Goal 时如何等待
+
+DSH 的 [Goal Round Driver](https://unpkg.com/@deepseek-ai/dsh-goal-round-driver@0.4.0-rc.2/src/index.ts)在会话空闲、目标仍为 `active` 且 `armed`、没有竞争输入、子任务和轮数等条件允许时安排下一轮。直接调用 `codex_sleep` 会让会话保持运行。DS Bot 的 `run_code` 可能先返回脚本运行状态，脚本内的等待还在进行。此时[选择器](../lib/sleep.js)使用 [DSH 工具事件](https://unpkg.com/@deepseek-ai/dsh-tools@0.4.0-rc.2/src/events.ts)和 [Agent 生命周期](https://unpkg.com/@deepseek-ai/dsh-agent-loop@0.4.0-rc.2/src/agent.ts)处理以下情况。
+
+| 时机 | 行为 |
+| --- | --- |
+| `tools/post-execute` | 只等待发起该次 Sleep 的外层 `run_code`，使等待期间的插话能被下一步直接读取。 |
+| `agent/pre-step` | 若仍在等待，推迟空输入的工具续接和纯自动 Goal 消息。用户输入仍交给 DSH 处理。 |
+| `agent/turn-stopping` | 只要该 Agent 的本地计时器还在运行，就暂缓本轮正常收尾，避免进入空闲状态。 |
+| 到期、插话、关闭 ∞ 或取消 | 释放等待。用户暂停 Goal 后，插件不会把它重新激活。异常退出、实际结束或卸载时清理计时器。 |
+
+插件不修改 Goal 的目标、轮数、版本或激活状态，也不丢弃队列中的消息。没有正在执行的 `codex_sleep` 时，模型提交最终回答后，仍生效的 Goal 可以马上续轮。**关闭 ∞ 不会暂停独立的 Goal。** 本地等待无法控制其他插件的轮询、外部定时器或脚本结束通知。
+
+[离线回归测试](../test/goal.integration.mjs)加载实际的 Cordis、Goal Round Driver 和可选的 DS Bot 脚本管理器。用模拟的会话、目标和时钟检查 30 分钟等待期间没有排入下一轮，到期后仍激活的目标可正常续轮，手动暂停的目标保持暂停。
 
 ### 其他插件能否避免反复检查实验
 

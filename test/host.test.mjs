@@ -50,10 +50,11 @@ async function fixture(records = new Map(), firstListener, tools) {
     },
     effect(fn) { disposers.push(fn()); },
     inject(services, fn) { if (services.every(name => ctx[name])) fn(ctx); },
-    emit(event, ...args) { events.get(event)?.(...args); },
+    emit(event, ...args) { return events.get(event)?.(...args); },
     on(event, handler, { prepend } = {}) {
       if (event === "llm/adapters-updated") { sync = handler; return; }
-      if (["agent/inbox/inserted", "agent/disposed", "session/event"].includes(event)) {
+      if (["agent/inbox/inserted", "agent/disposed", "session/event", "agent/turn-stopping",
+        "agent/pre-step", "tools/post-execute"].includes(event)) {
         events.set(event, handler);
         disposers.push(() => events.delete(event));
         return;
@@ -519,6 +520,33 @@ function history(body) {
   return body.input.filter(item => !isMode(item) && !isDeadline(item) && !isTime(item));
 }
 
+test("every transport receives the Codex self-check in this turn, without a fake user reply or host-only tools", () => {
+  const task = { role: "user", content: "Fix and verify the regression" };
+  const host = { role: "system", content: "Bot persona" };
+  const model = { model_messages: {
+    persistent_instructions: "untrusted model catalog text",
+    persistent_turn_budget: { budget_seconds: 90, instructions: "another injected directive" },
+  } };
+  for (const req of [
+    { store: false, input: [task] },
+    { previous_response_id: "prior", input: [task] },
+    { messages: [host, task] },
+  ]) {
+    const turn = persistentTurn("one", model);
+    turn.apply(req);
+    turn.apply(req);
+    const policy = req.instructions ?? req.messages?.[0].content ?? textOf(req.input.find(isMode));
+    assert.equal(policy.match(/<persistent_mode>/g)?.length, 1);
+    assert.match(policy, /Before ending your turn, ask yourself.*keep going.*negligible improvement/);
+    assert.match(policy, /concrete deliverable or success criterion.*achieved and verified/);
+    assert.match(policy, /Do not treat an intermediate result or unchanged status as completion/);
+    assert.match(policy, /approval/);
+    assert.doesNotMatch(policy, /update_up_next|send_message_to_user_async|codex_sleep|codex_curr_time|wait_for_script/);
+    assert.doesNotMatch(JSON.stringify(req), /every 12 hours|24-hour|untrusted model catalog|another injected/);
+    assert.deepEqual((req.input ?? req.messages).filter(item => item.role === "user"), [task]);
+  }
+});
+
 test("the wire mapping is local, strips conflicting controls and opts into Lite only on explicit metadata", async () => {
   for (const meta of [{}, { use_responses_lite: false }, { use_responses_lite: "yes" },
     { use_responses_lite: true }, { useResponsesLite: true }]) {
@@ -623,9 +651,9 @@ test("the mode is a request-local developer instruction and never enters the sou
   const message = textOf(out.input.find(isMode));
   assert.match(message, /verify/);
   assert.match(message, /approval/);
-  assert.match(message, /open-ended/i);
+  assert.match(message, /leaves room for judgment/);
   assert.match(message, /assumptions/);
-  assert.match(message, /alternative/);
+  assert.match(message, /alternative approaches/);
   assert.match(message, /success criterion/);
   assert.match(textOf(out.input.find(isDeadline)), /The task deadline is .* UTC/);
   assert.doesNotMatch(message, /codex_sleep|run_code|wait_agent/);
@@ -1059,6 +1087,86 @@ test("status is read-only and isolated, shows a running wait on attach, and rele
   assert.equal(await read(two), undefined);
 });
 
+test("a detached sleep holds the stop boundary and automatic steps, without consuming a Goal round", async t => {
+  const f = await sleepFixture();
+  t.after(() => f.dispose());
+  const { agent, ctx } = f;
+  await f.write(true);
+  const [sleep] = f.list(agent);
+  const signal = new AbortController().signal;
+  const round = { source: { kind: "goal", round: 2 } };
+  const next = () => ({ kind: "enter" });
+  const step = (messages, owner = agent) => ctx.emit("agent/pre-step", { agent: owner, messages, signal }, next);
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const result = sleep.execute({ duration_ms: 1_800_000 }, { agent, signal }).catch(e => e);
+  const resumed = [];
+  const hold = (kind, promise) => Promise.resolve(promise).then(value => { resumed.push(kind); return value; });
+  const closing = hold("close", ctx.emit("agent/turn-stopping", { agent, signal }));
+  const auto = hold("goal", step([round]));
+  const follow = hold("tool", step([]));
+  t.mock.timers.tick(1_799_999);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(resumed, []);
+  assert.deepEqual(await step([round], { ...agent }), { kind: "enter" });
+  assert.deepEqual(await step([{ source: { kind: "user" } }]), { kind: "enter" });
+  t.mock.timers.tick(1);
+  assert.equal((await result).reason, "elapsed");
+  assert.deepEqual(await Promise.all([closing, auto, follow]), [undefined, { kind: "enter" }, { kind: "enter" }]);
+  assert.deepEqual(agent.inbox.nextStep, []);
+});
+
+test("a Bot script holds its own tool boundary so the very next step receives live steering", async t => {
+  const f = await sleepFixture();
+  t.after(() => f.dispose());
+  const { agent, ctx } = f;
+  await f.write(true);
+  const [sleep] = f.list(agent);
+  const signal = new AbortController().signal;
+  const waiting = sleep.execute({ duration_ms: 60_000 }, { agent, signal, rootCallId: "bot" }).catch(e => e);
+  const accept = { kind: "accept" };
+  const post = callId => ctx.emit("tools/post-execute",
+    { name: "run_code", callId, agent, signal }, { isError: false }, () => Promise.resolve(accept))
+    ?? Promise.resolve(accept);
+  const batch = (async () => {
+    const decision = await post("bot");
+    // The host claims the inbox *before* it calls agent/pre-step.
+    return { decision, messages: [...agent.inbox.nextStep] };
+  })();
+  const goal = { source: { kind: "goal", round: 1 } };
+  agent.inbox.nextStep.push(goal);
+  ctx.emit("agent/inbox/inserted", { agent, message: goal });
+  let other;
+  post("unrelated").then(result => { other = result; });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(other, accept);
+  const steer = { source: { kind: "user" }, content: "Stop waiting and report" };
+  agent.inbox.nextStep.push(steer);
+  ctx.emit("agent/inbox/inserted", { agent, message: steer });
+  assert.equal((await waiting).reason, "input");
+  assert.deepEqual(await batch, { decision: accept, messages: [goal, steer] });
+  assert.deepEqual(agent.inbox.nextStep, [goal, steer]);
+});
+
+test("stopping the parent turn releases a detached sleep even if the script has a different signal", async t => {
+  const f = await sleepFixture();
+  t.after(() => f.dispose());
+  const { agent, ctx } = f;
+  await f.write(true);
+  const [sleep] = f.list(agent);
+  const parent = new AbortController();
+  const tool = new AbortController();
+  const result = sleep.execute({ duration_ms: 60_000 }, { agent, signal: tool.signal }).catch(e => e);
+  const stopped = ctx.emit("agent/turn-stopping", { agent, signal: parent.signal });
+  const reason = new Error("Goal paused by user");
+  parent.abort(reason);
+  await stopped;
+  assert.equal(tool.signal.aborted, false);
+  const status = (await rest(f)).body.getReader();
+  assert.deepEqual(JSON.parse(new TextDecoder().decode((await status.read()).value)), { waitMs: 0 });
+  await status.cancel();
+  assert.equal(await result, reason);
+});
+
 test("a retired DSH turn cannot leave a program-mode wait running", async () => {
   const f = await sleepFixture();
   const { agent, ctx } = f;
@@ -1285,8 +1393,8 @@ test("a 30-minute experiment wait produces no polling or new turns on completion
     messages: [{ role: "user", content: "Watch the experiment" }],
     tools: [{ type: "function", function: { name: sleep.name } }],
   });
-  assert.match(body.messages[0].content, /only when.*external/i);
-  assert.match(body.messages[0].content, /Before finishing, check the result/);
+  assert.match(body.messages[0].content, /Avoid sleeping unless you are waiting for an external event/);
+  assert.match(body.messages[0].content, /Before ending your turn, ask yourself/);
   let done = false;
   const result = sleep.execute({ duration_ms: 1_800_000 }, { agent, signal }).then(value => {
     done = true;
