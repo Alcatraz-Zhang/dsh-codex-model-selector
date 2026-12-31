@@ -1220,6 +1220,12 @@ for (const [api, selection, ids, top] of [
   ["openai-completions", route, ["medium", "high", "xhigh", "auto"], "xhigh"],
   ["openai-responses", thirdParty, ["minimal", "low", "medium", "high", "xhigh", "max"], "max"],
   ["azure-openai-responses", thirdParty, ["off", "high", "none"], "high"],
+  ["openai-completions", thirdParty, ["high", "MAX", "auto", "low", "off"], "MAX"],
+  ["openai-responses", thirdParty, ["Xhigh", "vendor", "low", "medium"], "Xhigh"],
+  ["openai-responses", thirdParty, ["ultra", "max", "high", "extra_high"], "ultra"],
+  ["openai-responses", thirdParty, ["max", "mid", "vendor-pro", "auto"], "vendor-pro"],
+  ["openai-completions", thirdParty, ["mid", "medium", "low"], "medium"],
+  ["openai-completions", thirdParty, ["max", "vendor", "off"], "max"],
 ]) {
   test("Persistent uses the catalog ceiling · " + api + " · " + top, async () => {
     const f = await fixture();

@@ -62,6 +62,11 @@ function extractConstants(text, names) {
 
 const { fns, particles } = extractFunctions([
   "speedIcon", "speedLabel", "nextSpeed", "persistentLabel", "restTime",
+  "wheelStep", "indexOfLevel", "carriedLevelIndex",
+  "mountStudio", "studioColor", "atPersistentStop", "layoutDiagnostics",
+  "manualLevels",
+  "orderManualLevels",
+  "isAutoLevel",
   "clamp01",
   "pctFromIndex",
   "indexFromPct",
@@ -75,6 +80,7 @@ const { fns, particles } = extractFunctions([
   "seatRingShadow",
   "cssVariable",
   "paintPosition",
+  "cacheStarAnimations",
   "setStarRate",
   "starSlot",
   "paintStar",
@@ -127,15 +133,18 @@ const { fns, particles } = extractFunctions([
   "detentTargetIndex",
 ]);
 const constantNames = [
+  "PACKAGE_ID", "PLUGIN_VERSION", "STYLE_MARKER", "PROVIDER_DEFAULT",
   "ROW_PADDING_BLOCK",
   "PARTICLE_UPDATE_MS",
   "TRACK_HEIGHT",
   "KNOB_SIZE",
   "KNOB_RADIUS",
+  "INFINITY_STEP",
   // PR #1：CSS 数组里用到（左端 = 旋钮半径的真半圆 + 右端直角），必须排在 KNOB_RADIUS 之后。
   "FILL_RADIUS",
   // 连续运动引擎的参数（预览页的拖动逻辑要用同一套，否则观感与真插件不一致）
   // 设置 schema 与版本号（normalizeSettings / readSettings 依赖）
+  "EFFORT_STRENGTH",
   "SETTINGS_SCHEMA",
   "SETTINGS_VERSION",
   // readSettings 用到的常量/可变缓存（缺了同样会 ReferenceError）
@@ -188,143 +197,56 @@ if (!css.includes(".ces-energy") || !css.includes(".ces-star__dot")) {
 {
   const declared = new Set([
     ...constantNames,
-    "PARTICLES",
+    "PARTICLES", "CSS",
   ]);
   const BUILTINS = new Set([
     "Math", "JSON", "Object", "String", "Array", "Number", "Boolean", "Date", "RegExp",
     "Error", "Infinity", "NaN", "Function", "Set", "Map", "WeakMap", "URLSearchParams", "DOMMatrixReadOnly",
   ]);
   const referenced = new Set();
-  for (const match of fns.matchAll(/(?<!["'])\b([A-Z][A-Z0-9_]{2,})\b(?!["'])/g)) referenced.add(match[1]);
+  for (const match of fns.replace(/\/\/[^\n]*/g, "").matchAll(/(?<!["'])\b([A-Z][A-Z0-9_]{2,})\b(?!["'])/g)) referenced.add(match[1]);
   const missing = [...referenced].filter((name) => !declared.has(name) && !BUILTINS.has(name));
   if (missing.length > 0) {
     throw new Error(`预览页缺常量声明：${missing.join("、")} —— 会 ReferenceError 让整页脚本挂掉`);
   }
 }
 
+// Run the extracted helpers too. A missing dependency must fail generation.
+{
+  const preview = { ...constants, PARTICLES: particles };
+  runInNewContext(fns, preview);
+  const el = () => ({ style: {}, setAttribute() {} });
+  const parts = {
+    root: el(), visuals: el(), knobMotion: el(), stars: el(), fill: el(),
+    farStars: [{ el: el() }], particles: [preview.starSlot(el(), el(), 0)],
+  };
+  const levels = preview.manualLevels([{ id: "on", name: "On" }, { id: "off", name: "Off" }]);
+  preview.paintPosition(parts, 1, levels.length, null);
+  if (levels[0].id !== "off" || !parts.knobMotion.style.transform) throw new Error("预览页排序或首次绘制失败");
+}
+
+// Package the artwork, styles and interactions inline for GitHub HTML Preview and offline use.
+const studio = (file) => join(ROOT, "preview", "studio", file);
+const inline = (file, type = 'webp') => "data:image/" + type + ";base64," + readFileSync(file).toString("base64");
+const styleCards = constants.SETTINGS_SCHEMA.find(item => item.key === "particleStyle").options.map(({value,label}) =>
+  '<button type="button" data-style="' + value + '" aria-pressed="false"><img alt="" src="' + inline(studio(value+".webp")) +
+  '"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><b>' + label + '</b></button>').join("");
+const layout = readFileSync(studio("layout.html"), "utf8")
+  .replace("@icon@", inline(join(ROOT,"icon.png"), "png"))
+  .replace("@styles@", styleCards);
+const studioCSS = readFileSync(studio("studio.css"), "utf8").replace("@sky@", inline(studio("studio-sky.webp")));
+const controls = readFileSync(studio("controls.js"), "utf8");
 const html = `<!doctype html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>DSH Codex Model Selector · 交互预览</title>
-<style>
-/* ── 预览页自带的最小主题令牌（取自 DSH 官方 ui-theme 的真实取值）──
-   真插件在 DSH 里直接用官方令牌，这里只是为了在浏览器里还原同一套观感。 */
-body{--dsw-alias-bg-layer-1:#fff;--dsw-alias-bg-layer-2:#f5f5f5;--dsw-alias-bg-layer-3:#fff;--dsw-menu-surface-fill:#f8f9fa94;--dsw-alias-border-l1:rgb(15 17 21 / 8%);--dsw-alias-border-l2:#0000001a;--dsw-alias-label-primary:#0f1115;--dsw-alias-label-secondary:#65676b;--dsw-alias-label-tertiary:#81858c;--dsw-alias-label-caption:#a2a4a6;--dsw-alias-interactive-bg-hover:#2631480f;--dsw-alias-state-business-primary:#4d93f8;--dsw-alias-state-error-primary:#e5484d;--dsw-alias-menu-icon:#979da6;--dsw-radius-md:12px;--dsw-radius-lg:16px;--dsw-menu-backdrop-filter:blur(20px);--dsw-elevation-prominent:0 12px 32px rgb(0 0 0 / 18%);--dsw-focus-ring-width:2px;--dsw-focus-ring-color:#4d93f8;color-scheme:light}
-body[data-ds-dark-theme]{--dsw-alias-bg-layer-1:#212123;--dsw-alias-bg-layer-2:#17171a;--dsw-alias-bg-layer-3:#292929;--dsw-menu-surface-fill:#43454a73;--dsw-alias-border-l1:rgb(255 255 255 / 6%);--dsw-alias-border-l2:#ffffff1f;--dsw-alias-label-primary:#ebeef2;--dsw-alias-label-secondary:#cfd3d6;--dsw-alias-label-tertiary:#adb2b8;--dsw-alias-label-caption:#979da6;--dsw-alias-interactive-bg-hover:#ffffff14;--dsw-alias-state-business-primary:#7aaaff;--dsw-alias-state-error-primary:#ff6b6b;--dsw-elevation-prominent:0 12px 32px rgb(0 0 0 / 45%);color-scheme:dark}
-*{box-sizing:border-box}
-body{margin:0;min-height:100vh;padding:36px 18px 48px;font:15px/1.55 system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}
-body[data-ds-dark-theme]{background:radial-gradient(ellipse 650px 380px at 48% 0,#27223d,transparent),var(--dsw-alias-bg-layer-2)}
-.stage{width:min(680px,100%);margin:0 auto}
-.page-head{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:14px}
-h1{margin:0;font-size:clamp(23px,5vw,32px);letter-spacing:-.04em;line-height:1.25}
-.frame{border:1px solid var(--dsw-alias-border-l2);border-radius:20px;padding:clamp(14px,4vw,26px);background:var(--dsw-alias-bg-layer-1)}
-.note{margin:0 0 16px;color:var(--dsw-alias-label-secondary);font-size:14px}
-.preview-card{width:min(260px,100%);margin:0 auto}
-/* 复刻官方模型菜单外壳（.menu / .cell 的真实取值：flex 行、34px 高、padding 0 8px、gap 6px） */
-.mock-menu{position:relative;overflow:hidden;width:100%;border-radius:var(--dsw-radius-lg);background:var(--dsw-menu-surface-fill);box-shadow:var(--dsw-elevation-prominent);border:1px solid var(--dsw-alias-border-l2);display:flex;flex-direction:column;padding:4px}
-.mock-cell{font:inherit;border:0;color:inherit;background:transparent;border-radius:var(--dsw-radius-md);min-height:34px;min-width:0;align-items:center;gap:6px;padding:0 8px;font-size:13px;line-height:20px;display:flex}
-.mock-cell>.ces-inline{order:1}
-.mock-cell::after{content:"";width:5px;height:5px;transform:rotate(-45deg);border:solid var(--dsw-alias-label-tertiary);border-width:0 1.3px 1.3px 0;margin:0 3px 0 1px}
-.mock-cellLabel{white-space:nowrap;flex:none}
-.mock-cellValue{text-overflow:ellipsis;white-space:nowrap;text-align:right;min-width:0;color:var(--dsw-alias-label-tertiary);flex:auto;overflow:hidden}
-.mock-composer{margin-top:13px;display:flex;justify-content:flex-end}
-/* 复刻官方**收起态**模型席按钮（triggerLabel / triggerEffort 两个 span） */
-.mock-trigger{display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border-radius:10px;background:var(--dsw-alias-bg-layer-3);color:var(--dsw-alias-label-primary);font-size:13px}
-.mock-triggerLabel{font-weight:600}
-.mock-triggerEffort{color:var(--dsw-alias-label-caption);font-weight:500}
-.controls{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:18px 0 0}
-.controls select{max-width:100%}
-.controls select,.controls button,.page-head button,.back-to-slider{font:inherit;font-size:13px;padding:6px 10px;border-radius:8px;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-3);color:inherit;cursor:pointer}
-.page-head button:hover,.controls button:hover,.back-to-slider:hover{background:var(--dsw-alias-interactive-bg-hover)}
-/* ── 以下是**从 lib/client.js 抽取的真 CSS** ── */
-${css}
-.controls{justify-content:center}
-#wire{display:block;text-align:center;font:13px/1.6 ui-monospace,monospace;margin-top:16px;color:var(--dsw-alias-label-secondary)}
-.mode-select{display:flex;gap:2px;background:var(--dsw-alias-bg-layer-2);border-radius:12px;padding:3px;width:max-content;margin:0 auto 18px}
-.mode-select button{color:var(--dsw-alias-label-secondary);border:none;cursor:pointer;background:none;padding:6px 18px;font:inherit;font-size:13px;border-radius:9px}
-.mode-select [aria-pressed=true]{color:inherit;background:var(--dsw-alias-bg-layer-1);box-shadow:0 1px 4px var(--dsw-alias-border-l1)}
-.preview-card[data-panel=bot]{width:min(305px,100%)}
-.preview-card[data-panel=bot] .mock-composer,.preview-card[data-panel=bot] #effortRow::after{display:none}
-.preview-card[data-panel=bot] .mock-menu{border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-1);box-shadow:none}
-.mock-menu #mock-reset{width:18px;height:18px;padding:0;border:0;background:var(--dsw-alias-border-l1);border-radius:7px;cursor:pointer;color:inherit}
-#effortRow:has([data-persistent=on])::after{visibility:hidden}
-#wire{min-height:1.6em;overflow-wrap:anywhere}
-#request{display:block;margin:4px 0 0;text-align:center;font-size:13px;color:var(--dsw-alias-label-secondary)}
-.controls select{min-width:0}
-.embedded-settings{margin-top:18px}
-.embedded-settings .ces-set{position:static;width:100%;min-width:0;max-width:none;max-height:none;padding:18px;box-shadow:none;border-radius:18px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);overflow:visible}
-.embedded-settings .ces-set__title{font-size:19px;font-weight:650}
-.settings-controls{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:16px;margin:12px 0}
-.settings-controls .ces-set__appearance{padding:10px;margin:0;min-width:0}
-.embedded-settings .ces-set__group label{min-height:25px}
-.embedded-settings .ces-set__actions{justify-content:space-between;align-items:center;flex-wrap:wrap}
-@media (max-width:550px){.settings-controls{grid-template-columns:minmax(0,1fr);gap:6px}.embedded-settings .ces-set{padding:14px}.mock-composer{margin-right:2px}}
-</style>
+<style data-plugin-css="${constants.STYLE_MARKER}" data-ces-version="${constants.PLUGIN_VERSION}">${css}</style>
+<style>${studioCSS}</style>
 </head>
 <body data-ds-dark-theme>
-<main class="stage">
-  <header class="page-head">
-    <h1>Codex Model Selector</h1>
-    <button id="theme" type="button" aria-pressed="false">浅色主题</button>
-  </header>
-  <section class="frame" aria-label="模型菜单预览">
-    <p class="note">拖动滑条选择模型原有的推理等级。点击 ∞ 开启本地持续模式，再点一次恢复原档。闪电独立调速。此页面离线模拟，不会调用模型。</p>
-    <div class="mode-select" role="group" aria-label="界面">
-      <button id="agent" type="button" aria-pressed="true">Agent</button>
-      <button id="bot" type="button" aria-pressed="false">DS Bot</button>
-    </div>
-    <div class="preview-card">
-      <div class="mock-menu" role="menu">
-        <button class="mock-cell" role="menuitem" type="button" id="modelRow">
-          <span class="mock-cellLabel">模型</span>
-          <span class="mock-cellValue" id="modelName"></span>
-        </button>
-        <div class="mock-cell" id="effortRow">
-          <span class="mock-cellLabel" id="effortLabel">推理等级</span>
-          <span class="mock-cellValue" id="effortValue">High</span>
-          <button type="button" id="mock-reset" title="恢复默认推理等级" aria-label="恢复默认推理等级" hidden>↶</button>
-        </div>
-        <button class="cms-speed" role="menuitem" type="button" id="speed">
-          <svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"></svg>
-        </button>
-      </div>
-      <div class="mock-composer">
-        <div class="mock-trigger" id="seat">
-          <span class="mock-triggerLabel" id="triggerName"></span>
-          <span class="mock-triggerEffort" id="seatEffort">High</span>
-        </div>
-      </div>
-    </div>
-    <output id="wire"></output>
-    <span id="request"></span>
-    <div class="controls">
-      <label for="model">模型</label>
-      <select id="model">
-        <option value="auto/gpt-6.3-astra">auto/gpt-6.3-astra · Responses</option>
-        <option value="auto/gpt-6.2-astra">auto/gpt-6.2-astra · Responses</option>
-        <option value="codex/GPT-5.5">codex/GPT-5.5 · Chat Completions</option>
-        <option value="deepseek-v4-flash">deepseek-v4-flash · Chat Completions</option>
-        <option value="auto/auto/model-r">auto/auto/model-r · Responses</option>
-        <option value="other/model">其他协议 · 仅滑条</option>
-      </select>
-      <label for="levels">档位示例</label>
-      <select id="levels">
-        <option value="demo">GPT · Low 至 Max</option>
-        <option value="1">单档 · High</option>
-        <option value="2">两档 · High / Max</option>
-        <option value="3">三档 · Medium / High / Max</option>
-        <option value="4">四档 · Off / Low / High / Max</option>
-        <option value="5">五档 · Minimal 至 XHigh</option>
-        <option value="6">六档 · Off 至 Max</option>
-      </select>
-      <button id="simulate-rest" type="button" hidden>模拟等待 15 秒</button>
-    </div>
-  </section>
-  <div class="embedded-settings" id="settings"></div>
-</main>
-
+${layout}
 <script>
 /* ── 以下函数体从 lib/client.js 抽取（数学与真插件逐字一致）── */
 ${fns}
@@ -336,6 +258,11 @@ ${constantNames.map((n) => `var ${n} = ${JSON.stringify(constants[n])};`).join("
 /* 星尘参数表：抽出来的 starDelayFor 会读 PARTICLES，这里必须真的建出来
    （少了它预览页会 ReferenceError 整个脚本挂掉 —— 生成期有守卫盯着这件事）。 */
 var PARTICLES = ${JSON.stringify(particles)};
+var CSS = document.querySelector("style[data-plugin-css]").textContent;
+SETTINGS_KEY += ".preview";
+SETTINGS_EVENT += ":preview";
+var orbitGeometry, studioInstance, studioPad, studioIdentity;
+var autoDemo = false;
 var LEVELS = {
   "demo": [{id:"low",name:"Low"},{id:"medium",name:"Medium"},{id:"high",name:"High"},{id:"xhigh",name:"Xhigh"},{id:"max",name:"Max"}],
   "1": [{id:"high",name:"High"}],
@@ -345,6 +272,8 @@ var LEVELS = {
   "5": [{id:"minimal",name:"Minimal"},{id:"low",name:"Low"},{id:"medium",name:"Medium"},{id:"high",name:"High"},{id:"xhigh",name:"XHigh"}],
   "6": [{id:"off",name:"Off"},{id:"minimal",name:"Minimal"},{id:"low",name:"Low"},{id:"medium",name:"Medium"},{id:"xhigh",name:"XHigh"},{id:"max",name:"Max"}]
 };
+for (var key of Object.keys(LEVELS)) LEVELS[key] = manualLevels(LEVELS[key]);
+var catalogs = Object.assign({}, LEVELS);
 var picker = document.getElementById("model");
 var speed = document.getElementById("speed");
 var card = speed.parentNode;
@@ -360,7 +289,7 @@ function showName(model) {
   return model.split("/").pop();
 }
 function canPersist() {
-  return picker.value !== "other/model";
+  return !autoDemo && picker.value !== "other/model";
 }
 function renderSpeed() {
   var model = picker.value;
@@ -370,7 +299,7 @@ function renderSpeed() {
   var wire = document.getElementById("wire");
   if (!/gpt/i.test(model)) {
     speed.remove();
-    wire.textContent = canPersist() ? "非 GPT · 不添加 service_tier" : "此模型仅显示推理强度";
+    wire.textContent = picker.value !== "other/model" ? "非 GPT · 不添加 service_tier" : "此模型仅显示推理强度";
     return;
   }
   if (!speed.isConnected) card.appendChild(speed);
@@ -391,10 +320,6 @@ speed.addEventListener("click", function () {
   renderSpeed();
 });
 picker.addEventListener("change", switchExample);
-document.getElementById("modelRow").addEventListener("click", function () {
-  picker.selectedIndex = (picker.selectedIndex + 1) % picker.options.length;
-  switchExample();
-});
 renderSpeed();
 var current = "demo";
 var index = 2;
@@ -408,7 +333,7 @@ row.style.paddingTop = ROW_PADDING_BLOCK;
 row.style.paddingBottom = ROW_PADDING_BLOCK;
 
 var host = document.createElement("div");
-host.className = "ces-inline";
+host.className = "cms-slider-root";
 host.setAttribute("data-energy", "0");
 row.appendChild(host);
 
@@ -442,13 +367,14 @@ var infinity = document.createElement("button");
 infinity.type = "button";
 infinity.className = "cms-persistent";
 infinity.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5"><path d="' + INFINITY_PATH + '"/></svg>';
-infinity.addEventListener("click", function () {
-  if (activePointerId !== null || !canPersist()) return;
+infinity.addEventListener("click", function (event) {
+  if (event.detail || event.pointerType || activePointerId !== null || !canPersist()) return;
   persistent = !persistent;
   setLevels(current);
 });
 reset.addEventListener("click", function () {
   persistent = false;
+  autoDemo = false;
   var at = LEVELS[current].findIndex(function (level) { return level.id === "high"; });
   index = at < 0 ? 0 : at;
   setLevels(current);
@@ -542,12 +468,70 @@ function renderTicks() {
   });
 }
 
+// Use the same pointer capture, renderer and detent table as the plugin.
+// Keep the demo's speed and ∞ preferences independent of appearance changes.
+function refreshStudio(levels) {
+  var settings = readSettings();
+  var enabled = settings.studio && canPersist();
+  var identity = keyOfSelection() + "/" + current + "/" + levels.map(level => level.id).join("/");
+  if (studioInstance && (!enabled || studioIdentity !== identity)) {
+    studioInstance.dispose();
+    studioInstance = null;
+    studioPad.remove();
+  }
+  host.toggleAttribute("data-studio", enabled);
+  track.hidden = enabled;
+  infinity.hidden = enabled;
+  if (!enabled) return false;
+  if (studioInstance) {
+    studioInstance.sync(settings, index, persistent, false, false);
+    studioInstance.refresh();
+    return true;
+  }
+  studioIdentity = identity;
+  studioPad = document.createElement("div");
+  studioPad.className = "ces-p-track";
+  host.appendChild(studioPad);
+  studioInstance = mountStudio(studioPad, levels, index, persistent, settings, {
+    start: function () {},
+    commit: function (i, on) {
+      index = i;
+      persistent = on;
+      setLevels(current);
+    },
+    paint: function (i, on, dragging, text) {
+      host.dataset.cesEnd = on ? "on" : "off";
+      var s = readSettings();
+      var color = on ? s.persistentColor : studioColor(levels, i, s);
+      var strength = energyFor(on ? 1 : pctFromIndex(i, levels.length));
+      row.style.boxShadow = "";
+      card.style.setProperty("--cms-effort-color", color || s.startColor);
+      document.getElementById("seat").style.boxShadow = strength && s.composerBar ? seatRingShadow(strength, color) : "";
+      valueSpan.style.color = seatEffortSpan.style.color = color;
+      setEffortText(valueSpan, text, dragging);
+      setEffortText(seatEffortSpan, badge.isConnected && on ? "Resting" : on ? "Persistent" : levels[i].name, dragging);
+    }
+  });
+  return true;
+}
+
 var paintedIndex = -1;
 function render(pct, time) {
   var levels = LEVELS[current];
   var shownPct = typeof pct === "number" ? pct : pctFromIndex(index, levels.length);
-  var shown = persistent ? { name: "Persistent" } : levels[index];
-  if (persistent) shownPct = 1;
+  var shown = autoDemo ? { name: "Auto", id: "auto" } : persistent ? { name: "Persistent" } : levels[index];
+  if (persistent && typeof pct !== "number") shownPct = 1;
+  host.dataset.cesEnd = persistent ? "on" : "off";
+  if (activePointerId === null) preferences.set(keyOfSelection(), { current, index, id: levels[index].id, persistent, autoDemo });
+  var request = "effort = " + shown.id;
+  if (persistent) {
+    request = picker.value === "auto/gpt-6.3-astra" ? "Astra · effort = disabled" : "DSH 最高档 · " + levels.at(-1).name;
+    request += " · 本地 Persistent";
+  }
+  var description = document.getElementById("request");
+  if (description.textContent !== request) description.textContent = request;
+  reflect();
+  if (refreshStudio(levels)) return;
   var strength = energyFor(shownPct);
   paintPosition(parts, shownPct, levels.length, palette, time);
   var colorPct = palette && !persistent ? pctFromIndex(index, levels.length) : shownPct;
@@ -557,20 +541,12 @@ function render(pct, time) {
   row.style.boxShadow = !canPersist() && strength > 0 ? "inset 0 0 0 1px rgba(" + colors.glow + "," + (0.16 + 0.34 * strength).toFixed(2) + ")" : "";
   setEffortText(valueSpan, shown.name, activePointerId !== null);
   valueSpan.style.color = colors.text;
-  setEffortText(seatEffortSpan, badge.isConnected ? "Resting" : shown.name, activePointerId !== null);
+  setEffortText(seatEffortSpan, badge.isConnected && persistent ? "Resting" : shown.name, activePointerId !== null);
   seatEffortSpan.style.color = valueSpan.style.color;
   document.getElementById("seat").style.boxShadow = strength > 0 && readSettings().composerBar
     ? seatRingShadow(strength, colors.text || "rgb(168,85,247)") : "";
-  track.setAttribute("aria-valuemax", String(levels.length - 1));
-  track.setAttribute("aria-valuenow", String(persistent ? levels.length - 1 : index));
-  if (activePointerId === null) preferences.set(keyOfSelection(), { current, index, persistent });
-  var request = "effort = " + shown.id;
-  if (persistent) {
-    request = picker.value === "auto/gpt-6.3-astra" ? "effort = disabled" : "DSH 最高档 · " + levels.at(-1).name;
-    request += " · 持续推进并验证结果";
-  }
-  var description = document.getElementById("request");
-  if (description.textContent !== request) description.textContent = request;
+  track.setAttribute("aria-valuemax", String(levels.length - 1 + Number(canPersist())));
+  track.setAttribute("aria-valuenow", String(persistent ? levels.length : index));
   track.setAttribute("aria-valuetext", shown.name);
   if (paintedIndex !== index) {
     Array.from(ticks.children).forEach(function (tick, i) { tick.dataset.on = i <= index ? "1" : "0"; });
@@ -640,7 +616,14 @@ function onMove(event) {
   // Pointer capture lets a drag continue above and below the track.
   // Vertical movement and repeated events beyond an endpoint keep the same target.
   var pct = pctAt(event.clientX);
-  if (pct === null || pct === lastPtrPct) return;
+  if (pct === null) return;
+  var maxCenter = track.getBoundingClientRect().right - KNOB_RADIUS;
+  if (Math.abs(event.clientX - dragOrigin.x) > 3) dragOrigin.moved = true;
+  var nextMode = canPersist() && ((dragOrigin.icon && !dragOrigin.moved) ||
+    atPersistentStop(event.clientX, maxCenter, maxCenter + INFINITY_STEP, lastPtrPct === null ? null : persistent));
+  if (pct === lastPtrPct && persistent === nextMode) return;
+  var changedMode = persistent !== nextMode;
+  persistent = nextMode;
   // 指针速度（EMA 平滑）→ 前馈 + 松手外推
   // ⚠️ 时间基准用**上次 pointermove 的时刻**，不能用帧时刻 lastTs（两者间可能夹着若干帧）
   var now = nowMs();
@@ -665,65 +648,103 @@ function onMove(event) {
   }
   var next = mode === "fast" ? detentIndex : indexFromPct(pct, count);
   if (mode === "smooth") motion.target = pctFromIndex(next, count);
-  if (next !== index) {
-    burstOnEntry(parts, index, next, count);
+  if (persistent) next = dragOrigin.index;
+  if (next !== index || changedMode) {
+    if (!persistent) burstOnEntry(parts, index, next, count);
     index = next;
     render(motion.x);
   }
   if (motion.x !== motion.target) startFrames();
 }
 
-var detentIndex = -1;
+var detentIndex = -1, dragOrigin;
 
-track.addEventListener("pointerdown", function (event) {
-  if (persistent || event.button !== 0 || activePointerId !== null) return;
-  track.setPointerCapture(event.pointerId);
+function begin(event) {
+  if (event.button !== 0 || activePointerId !== null) return;
+  event.currentTarget.setPointerCapture(event.pointerId);
+  dragOrigin = {index, persistent, x:event.clientX, icon:event.currentTarget===infinity, moved:false};
   activePointerId = event.pointerId;
   snapIndex = null;
   lastPtrPct = null;
   detentIndex = -1;
   onMove(event);
-});
-track.addEventListener("pointermove", function (event) {
-  if (event.pointerId !== activePointerId) return;
-  if (event.pointerType === "mouse" && (event.buttons & 1) === 0) end(event);
-  else onMove(event);
-});
-function end(event) {
-  if (activePointerId === null || (event && event.pointerId !== activePointerId)) return;
+}
+function end(event, cancelled) {
+  if (activePointerId === null || (event.pointerId != null && event.pointerId !== activePointerId)) return;
+  if (cancelled) {
+    index = dragOrigin.index;
+    persistent = dragOrigin.persistent;
+  } else {
+    onMove(event);
+    if (dragOrigin.icon && !dragOrigin.moved) {
+      persistent = !dragOrigin.persistent;
+      index = dragOrigin.index;
+    }
+  }
   activePointerId = null;
   var count = LEVELS[current].length;
   snapIndex = index;
-  snapOnRelease(motion, pctFromIndex(index, count), motionMode());
+  snapOnRelease(motion, persistent ? 1 : pctFromIndex(index, count), motionMode());
   if (motion.snap) lastTs = nowMs();
   motion.vPtr = 0;
+  if (persistent !== dragOrigin.persistent) syncMode();
   render(motion.x);
   startFrames();
 }
-track.addEventListener("pointerup", end);
-track.addEventListener("pointercancel", end);
-track.addEventListener("lostpointercapture", end);
-window.addEventListener("blur", function () { end(); });
-track.addEventListener("keydown", function (event) {
-  if (persistent) return;
+function cancelDrag(event) { end(event, true); }
+window.addEventListener("blur", cancelDrag);
+function byKey(event) {
   var levels = LEVELS[current];
-  var next = null;
-  if (event.key === "ArrowLeft" || event.key === "ArrowDown") next = Math.max(0, index - 1);
-  else if (event.key === "ArrowRight" || event.key === "ArrowUp") next = Math.min(levels.length - 1, index + 1);
+  var last = levels.length - 1 + Number(canPersist());
+  var pos = persistent ? levels.length : index;
+  var next;
+  if (event.key === "ArrowLeft" || event.key === "ArrowDown") next = Math.max(0, pos - 1);
+  else if (event.key === "ArrowRight" || event.key === "ArrowUp") next = Math.min(last, pos + 1);
   else if (event.key === "Home") next = 0;
-  else if (event.key === "End") next = levels.length - 1;
+  else if (event.key === "End") next = last;
   else return;
   event.preventDefault();
-  burstOnEntry(parts, index, next, levels.length);
-  index = next;
-  snapIndex = next;
+  moveByStep(next, levels);
+}
+var wheelGesture = {};
+function byWheel(event) {
+  var levels = LEVELS[current];
+  if (autoDemo || activePointerId !== null || !readSettings().wheelTrack) return;
+  var step = wheelStep(event, wheelGesture, nowMs());
+  var next = (persistent ? levels.length : index) + step;
+  if (step && next >= 0 && next < levels.length + Number(canPersist())) moveByStep(next, levels);
+}
+[track, infinity].forEach(function(element) {
+  element.addEventListener("pointerdown", begin);
+  element.addEventListener("pointermove", function (event) {
+    if (event.pointerId === activePointerId) onMove(event);
+  });
+  element.addEventListener("pointerup", function (event) { end(event, false); });
+  element.addEventListener("pointercancel", cancelDrag);
+  element.addEventListener("lostpointercapture", cancelDrag);
+  element.addEventListener("keydown", byKey);
+  element.addEventListener("wheel", byWheel, { passive: false });
+});
+function moveByStep(next, levels) {
+  if (activePointerId !== null) return;
+  var on = next === levels.length;
+  if (!on) {
+    burstOnEntry(parts, index, next, levels.length);
+    index = next;
+  }
+  if (on !== persistent) {
+    persistent = on;
+    syncMode();
+  }
+  snapIndex = index;
   motion.snap = null;
-  motion.target = pctFromIndex(next, levels.length);
+  motion.target = persistent ? 1 : pctFromIndex(index, levels.length);
   render(motion.x);
   startFrames();
-});
+}
 
 function syncMode() {
+  wheelGesture = {};
   if (!canPersist()) persistent = false;
   endSimulation();
   simulate.hidden = !persistent;
@@ -738,20 +759,27 @@ function syncMode() {
   infinity.setAttribute("aria-pressed", String(persistent));
   infinity.title = persistentLabel(persistent);
   infinity.setAttribute("aria-label", infinity.title);
-  track.setAttribute("aria-disabled", String(persistent));
-  track.tabIndex = persistent ? -1 : 0;
+  track.tabIndex = 0;
   reset.hidden = surface !== "bot";
   paintedIndex = -1;
 }
 
-function switchExample() {
+function switchExample(event) {
   var saved = preferences.get(keyOfSelection());
+  var previous = LEVELS[current][index];
+  var carry = event && surface === "agent" && readSettings().carryEffort && !saved && !persistent && !autoDemo;
+  var prevStep = { id: previous.id, name: previous.name, index: index, count: LEVELS[current].length };
   var gpt = /gpt/i.test(picker.value);
   levelSelect.querySelector('[value="demo"]').disabled = !gpt;
   current = saved ? saved.current : (gpt ? "demo" : "4");
   levelSelect.value = current;
-  index = saved ? saved.index : 2;
+  autoDemo = !!saved && saved.autoDemo;
   persistent = !!saved && saved.persistent;
+  var selected = saved ? saved.id : "high";
+  LEVELS[current] = visibleLevels(current, selected);
+  var carried = carry ? carriedLevelIndex(prevStep, LEVELS[current]) : -1;
+  index = carried >= 0 ? carried : Math.max(0, indexOfLevel(LEVELS[current], selected));
+  setOpen(true);
   document.querySelector(".preview-card").dataset.panel = surface;
   document.getElementById("effortLabel").textContent = surface === "bot" ? "思考强度" : "推理等级";
   renderSpeed();
@@ -766,20 +794,29 @@ function switchExample() {
   });
 });
 
+function visibleLevels(key, selected) {
+  var levels = catalogs[key];
+  if (picker.value === "deepseek-v4-flash" && surface === "agent" && !readSettings().showOff && selected !== "off") {
+    return levels.filter(level => !isOffLevel(level));
+  }
+  return levels;
+}
 function setLevels(key) {
   var previous = LEVELS[current][index].id;
   current = key;
+  LEVELS[key] = visibleLevels(key, previous);
   syncMode();
   var matching = LEVELS[key].findIndex(function (level) { return level.id === previous; });
   index = matching >= 0 ? matching : Math.min(index, LEVELS[key].length - 1);
   // 切档位模型时把引擎重置到当前档位（否则它会带着旧位置滑过去）
   cancelFrame(frameHandle);
   frameHandle = null;
-  motion.x = pctFromIndex(index, LEVELS[key].length);
+  motion.x = persistent ? 1 : pctFromIndex(index, LEVELS[key].length);
   motion.snap = null;
   motion.v = 0; motion.a = 0; motion.target = motion.x; motion.vPtr = 0;
   snapIndex = null;
   renderTicks();
+  showCatalog();
   render();
 }
 
@@ -794,56 +831,7 @@ function setLevels(key) {
   }
 })();
 
-document.getElementById("theme").addEventListener("click", function (event) {
-  var dark = document.body.toggleAttribute("data-ds-dark-theme");
-  event.currentTarget.setAttribute("aria-pressed", String(!dark));
-  event.currentTarget.textContent = dark ? "浅色主题" : "深色主题";
-});
-var levelSelect = document.getElementById("levels");
-levelSelect.value = current;
-levelSelect.addEventListener("change", function (event) { setLevels(event.currentTarget.value); });
-
-// 复用插件的设置控件与保存逻辑，用普通页面区域承载，方便同时观察滑条。
-var panel = buildSettingsPanel();
-var settingsTitle = panel.querySelector(".ces-set__title");
-settingsTitle.setAttribute("role", "heading");
-settingsTitle.setAttribute("aria-level", "2");
-panel.setAttribute("role", "region");
-panel.querySelector("[data-ces-trace]").remove();
-var backToSlider = panel.querySelector("[data-ces-close]");
-backToSlider.removeAttribute("data-ces-close");
-backToSlider.textContent = "返回滑条";
-backToSlider.addEventListener("click", function () {
-  track.focus({ preventScroll: true });
-  track.scrollIntoView({ block: "center" });
-});
-var controls = document.createElement("div");
-controls.className = "settings-controls";
-var behavior = document.createElement("div");
-panel.querySelectorAll(":scope > .ces-set__group").forEach(function (group) { behavior.appendChild(group); });
-var appearance = panel.querySelector(".ces-set__appearance");
-appearance.before(controls);
-controls.append(behavior, appearance);
-document.getElementById("settings").appendChild(panel);
-panel.style.display = "block";
-syncSettingsPanel();
-
-function focusSettings(event) {
-  event.preventDefault();
-  panel.focus({ preventScroll: true });
-  panel.scrollIntoView({ block: "nearest" });
-}
-track.addEventListener("contextmenu", focusSettings);
-track.addEventListener("keydown", function (event) {
-  if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) focusSettings(event);
-});
-
-syncMode();
-motion.x = motion.target = pctFromIndex(index, LEVELS[current].length);
-applyAppearance();
-window.addEventListener(settingsEventName(), function () { applyAppearance(); render(motion.x); });
-renderTicks();
-render(motion.x);
+${controls}
 </script>
 </body>
 </html>

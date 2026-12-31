@@ -1204,13 +1204,15 @@ section("19. 两种动画模式：简洁 / 完整，且都不受系统「减少�
   const ctx = await setup();
   const I = ctx.internals;
 
-  // ① 设置只剩两项（灵敏度/力度已按要求删除）
-  eq(I.SETTINGS_SCHEMA.filter(it => !it.appearance).map(it => it.key).join(","), "motion,reachedTicks,composerBar", "[19] 动画、刻度和彩环设置兼容旧版");
-  eq(I.SETTINGS_SCHEMA.filter(it => it.appearance).map(it => it.key).join(","), "startColor,midColor,endColor,particleShape,particleGlyph,effectMeteor,effectDepth,effectTwinkle,effectBurst", "[19] 可单独重置的外观项");
+  eq(I.SETTINGS_SCHEMA.filter(it => !it.appearance).map(it => it.key).join(","), "motion,carryEffort,showOff,wheelTrack,studio", "[19] 手感与功能独立于外观");
+  eq(I.normalizeSettings({ v: 3, motion: "quick" }).showOff, false, "[19] 旧设置默认跟随官方隐藏 Off");
+  eq(I.readSettings().carryEffort, false, "[35] 仅在明确开启后沿用档位");
+  eq(I.SETTINGS_SCHEMA.filter(it => it.appearance).map(it => it.key).join(","), "reachedTicks,composerBar,startColor,midColor,endColor,particleShape,particleGlyph,effectMeteor,effectDepth,effectTwinkle,effectBurst,persistentColor,mixStages,particleStyle,playMotion,starSize,starDensity,orbitSpeed,cloudDensity,cloudDrift,hoverScale", "[19] 可单独重置的外观项");
   eq(I.readSettings().motion, "full", "[19] 动画默认 = 完整动画");
   ok(I.SETTINGS_SCHEMA.every((it) => it.default !== undefined), "[19] 每项都显式声明 default");
-  eq(I.SETTINGS_SCHEMA[0].options.map((o) => o.label).join("/"), "快速动画/简洁动画/完整动画/平滑吸附", "[19] 四种手感");
-  eq(I.SETTINGS_SCHEMA[0].group, "动画效果", "[19] 分组标题 = 动画效果（灰色那一行）");
+  eq(I.SETTINGS_SCHEMA[0].options.map((o) => o.label).join("/"), "快速/平滑/简洁/完整", "[19] 四种手感");
+  eq(I.SETTINGS_SCHEMA[0].options.map(o => o.category).join("/"), "档位/档位/连续/连续", "[19] 四种手感分为两类");
+  eq(I.SETTINGS_SCHEMA[0].label, "手感", "[19] 手感分组标题");
 
   // ② 两种模式的参数组
   ok(I.motionParamsForMode() === I.MOTION, "[19] 完整动画 → MOTION（他的方案）");
@@ -1649,9 +1651,9 @@ section("50. 松手必须用 ref 读最新档位（窗口安全网不能调用�
   const src = readFileSync(new URL("../lib/client.js", import.meta.url), "utf8");
 
   ok(/endDragRef\.current = endDrag;/.test(src), "[50] 每次渲染都刷新 endDragRef");
-  ok(/typeof endDragRef\.current === "function"\) endDragRef\.current\(\)/.test(src), "[50] 窗口 pointerup 安全网调用的是最新 endDrag");
+  ok(/typeof endDragRef\.current === "function"\) endDragRef\.current\(event\)/.test(src), "[50] 窗口 pointerup 安全网调用的是最新 endDrag");
 
-  const start = src.indexOf("function endDrag()");
+  const start = src.indexOf("function endDrag(event)");
   const end = src.indexOf("function onTrackPointerDown");
   ok(start > 0 && end > start, "[50] 能定位 endDrag 函数体");
   const body = src.slice(start, end);
@@ -1842,6 +1844,344 @@ section("54. 换模型时取消旧操作");
   c.react.unmount();
 }
 
+section("2.0.6 · 旧版样式与菜单升级、滚轮分区");
+{
+  const doc = createDocument();
+  const style = doc.createElement("style");
+  style.setAttribute("data-plugin-css", "dsh-codex-model-selector");
+  style.textContent = ".ces-fill{position:absolute;top:0;bottom:0;left:0}";
+  doc.head.appendChild(style);
+  const panel = doc.createElement("div");
+  panel.className = "ces-set";
+  doc.body.appendChild(panel);
+  doc.__cesSettingsUiInstalled = true;
+  const I = loadBundle(BUNDLE, doc).plugin.__internals;
+  eq(I.installStyles(), style, "原地更新旧 style");
+  ok(style.textContent === I.CSS && style.textContent.includes(".ces-knob-motion"), "升级后使用完整样式");
+  const version = JSON.parse(readFileSync(new URL("../package.json", import.meta.url))).version;
+  eq(style.getAttribute("data-ces-version"), version, "注入版本与清单相符");
+  ok(!doc.body.contains(panel), "移除旧设置面板");
+  ok(I.dumpTrace().includes("CSS " + version), "无拖动记录也有样式版本");
+  style.textContent = "";
+  I.installStyles();
+  ok(style.textContent === I.CSS, "同版本内容损坏也会修复");
+}
+
+async function setupWithCarry(options) {
+  const c = await setup(options);
+  c.internals.writeSettings({ carryEffort: true });
+  await settle();
+  return c;
+}
+
+section("35. 在同一会话切换模型时沿用已生效的手动档位");
+{
+  const other = (id, efforts, defaultEffort = "low") => ({
+    id, name: id, reasoning: { efforts, defaultEffort },
+  });
+  const manual = DEFAULT_MODEL.reasoning.efforts.slice(1);
+  const target = other("glm", manual);
+  const switched = snapshotFor(target, "low");
+  switched.current.provider = switched.groups[0].id = "pi-ai";
+  const c = await setupWithCarry();
+  eq(c.host.selects.length, 0, "[35] 首次打开不主动写入");
+  await pressAndSettle(c, 299);
+  c.host.store.set({ ...switched, pending: switched.current, status: "selecting" });
+  await settle();
+  eq(c.host.selects.length, 0, "[35] 等待官方切换完成");
+  eq(c.menu.effortValueEl.textContent, "High", "[35] 切换时展示原来的已生效档位，忽略拖动草稿");
+  c.host.store.set(switched);
+  await settle();
+  eq(JSON.stringify(c.host.selects), JSON.stringify([{ provider: "pi-ai", model: "glm", reasoningEffort: "high" }]), "[35] 官方显式重置为默认档时按 ID 沿用一次");
+  c.host.store.set({ ...c.host.store.getSnapshot() });
+  await settle();
+  eq(c.host.selects.length, 1, "[35] 目录重发不重复提交");
+  c.host.store.set(snapshotFor(other("named", [{ id: "h", name: " H iGH " }, ...manual.slice(0, 1), manual[2]])));
+  await settle();
+  eq(c.host.selects.at(-1)?.reasoningEffort, "h", "[35] 名称匹配忽略空格与大小写，优先于比例");
+  c.host.store.set(snapshotFor(other("renamed", [{ id: "min", name: "Min" }, manual[0], manual[2]])));
+  await settle();
+  eq(c.host.selects.at(-1)?.reasoningEffort, "min", "[35] 名称不同按原位置匹配");
+  const before = c.host.selects.length;
+  c.internals.writeSettings({ carryEffort: false });
+  await settle();
+  c.host.store.set(snapshotFor(target));
+  await settle();
+  eq(c.host.selects.length, before, "[35] 禁用后使用模型默认档");
+  c.internals.writeSettings({ carryEffort: true });
+  await settle();
+  eq(c.host.selects.length, before, "[35] 打开设置不会补写旧选择");
+  c.react.unmount();
+
+  const a = await setupWithCarry();
+  const auto = { id: "adaptive", name: "Auto" };
+  const ratio = other("ratio", [auto, manual[0], { id: "mid", name: "Medium" }, manual[2]]);
+  a.host.store.set({ ...snapshotFor(ratio), status: "loading", groups: [] });
+  await settle();
+  eq(a.host.selects.length, 0, "[35] 新模型目录尚未就绪时等待");
+  a.host.store.set(snapshotFor(ratio));
+  await settle();
+  eq(a.host.selects[0]?.reasoningEffort, "mid", "[35] 4 档的第 3 档映射到 3 档的中档，排除 Auto");
+  a.host.store.set(snapshotFor(other("automatic", [auto, ...manual], auto.id)));
+  await settle();
+  a.host.store.set(snapshotFor(target));
+  await settle();
+  eq(a.host.selects.length, 1, "[35] 进入和离开 Auto 都不代选");
+  a.react.root.props.sessionId = "another-session";
+  a.host.store.set(snapshotFor(DEFAULT_MODEL));
+  await settle();
+  eq(a.host.selects.length, 1, "[35] 会话变化时从新会话读取档位");
+  a.react.unmount();
+
+  const b = await setupWithCarry({ host: { select: () => ({ ok: false, error: "拒绝写入" }) } });
+  b.host.store.set(snapshotFor(target));
+  await settle();
+  eq(b.host.selects.length, 1, "[35] 写回失败不会循环重试");
+  eq(b.menu.effortValueEl.textContent, "Low", "[35] 失败时回到宿主真实档位");
+  b.react.unmount();
+
+  const d = await setupWithCarry({ host: { effort: "max" }, menu: { open: false } });
+  const otherProvider = snapshotFor(other(DEFAULT_MODEL.id, manual), "low");
+  otherProvider.current.provider = otherProvider.groups[0].id = "another-provider";
+  d.host.store.set(otherProvider);
+  await settle();
+  eq(d.host.selects[0]?.reasoningEffort, "max", "[35] 菜单收起且只更换服务商时也能沿用 Max");
+  d.host.store.set(snapshotFor(target, "high"));
+  await settle();
+  eq(d.host.selects.length, 1, "[35] 尊重新模型的非默认选择");
+  d.host.store.set(snapshotFor(DEFAULT_MODEL));
+  await settle();
+  eq(d.host.selects.length, 1, "[35] 新模型默认档已经匹配时零写入");
+  d.host.store.set(snapshotFor({ id: "plain", name: "Plain" }));
+  await settle();
+  d.host.store.set(snapshotFor(target));
+  await settle();
+  eq(d.host.selects.length, 1, "[35] 不越过没有推理档位的模型");
+  d.react.unmount();
+
+  const locked = await setupWithCarry({ props: { locked: true } });
+  locked.host.store.set(snapshotFor(target));
+  await settle();
+  eq(locked.host.selects.length, 0, "[35] 锁定时不代为写入");
+  locked.react.unmount();
+}
+
+section("Off 显示策略、已选档位与切换模型");
+{
+  function official(model = DEFAULT_MODEL, effort, provider = "deepseek-account") {
+    const snap = snapshotFor(model, effort);
+    snap.current.provider = snap.groups[0].id = provider;
+    return snap;
+  }
+  for (const provider of ["deepseek-account", "deepseek-official"]) {
+    const c = await setupWithCarry();
+    c.host.store.set(official(DEFAULT_MODEL, "high", provider));
+    await settle();
+    eq(c.react.findAll("tick").length, 3, provider + " 默认隐藏 Off");
+    eq(c.menu.seatEffortEl.getAttribute("data-ces-seat-levels"), "Low\nHigh\nMax", "隐藏的 Off 不占宽度");
+    eq(track(c.react).getAttribute("aria-valuenow"), "1", "High 在三档正中");
+    c.internals.writeSettings({ showOff: true });
+    await settle();
+    eq(c.react.findAll("tick").length, 4, "开启后显示目录提供的 Off");
+    eq(c.menu.seatEffortEl.getAttribute("data-ces-seat-levels"), "Off\nLow\nHigh\nMax", "可用档位改变后更新占位");
+    eq(track(c.react).getAttribute("aria-valuenow"), "2", "开启后 High 对齐新刻度");
+    eq(c.host.selects.length, 0, "开关本身不写入档位");
+    await pressAndSettle(c, 0);
+    await releaseAndSettle(c);
+    eq(c.host.selects.at(-1)?.reasoningEffort, "off", "可选中 Off");
+    c.internals.writeSettings({ showOff: false });
+    await settle();
+    eq(c.menu.effortValueEl.textContent, "Off", "关闭显示时保留已生效的 Off");
+    eq(c.host.selects.length, 1, "隐藏 Off 不代用户改档");
+    track(c.react).fire("onKeyDown", { key: "ArrowRight" });
+    await runFrames(c);
+    await settle();
+    eq(c.react.findAll("tick").length, 3, "改到 Low 后自动隐藏 Off");
+    eq(c.menu.effortValueEl.textContent, "Low", "刻度变化后仍正确显示 Low");
+    track(c.react).fire("onKeyDown", { key: "Home" });
+    await settle();
+    eq(c.host.selects.length, 2, "隐藏后 Home 不会选到 Off");
+    c.react.unmount();
+  }
+  const d = await setupWithCarry();
+  d.host.store.set(official({ ...DEFAULT_MODEL, reasoning: { ...DEFAULT_MODEL.reasoning, defaultEffort: "off" } }, "high"));
+  await settle();
+  eq(d.react.findAll("tick").length, 4, "模型默认 Off 时遵循官方例外");
+  d.internals.writeSettings({ showOff: true });
+  const pair = { ...DEFAULT_MODEL, id: "pair", reasoning: { defaultEffort: "high", efforts: DEFAULT_MODEL.reasoning.efforts.slice(2) } };
+  d.host.store.set(official(pair));
+  await settle();
+  eq(d.react.findAll("tick").length, 2, "不为未提供 Off 的模型添加档位");
+  d.host.store.set(official({ ...DEFAULT_MODEL, id: "many", reasoning: {
+    defaultEffort: "max", efforts: DEFAULT_MODEL.reasoning.efforts.filter(x => x.id !== "high"),
+  } }));
+  await settle();
+  eq(d.host.selects.at(-1)?.reasoningEffort, "low", "按比例沿用时不能把 High 映射到 Off");
+  d.host.store.set(official(DEFAULT_MODEL, "off"));
+  await settle();
+  const beforeLeavingOff = d.host.selects.length;
+  d.host.store.set(official({ ...pair, reasoning: { ...pair.reasoning, defaultEffort: "max" } }));
+  await settle();
+  eq(d.host.selects.length, beforeLeavingOff, "从 Off 切到不支持它的模型时不代选最低档");
+  eq(d.menu.effortValueEl.textContent, "Max", "新模型保留默认 Max");
+  d.react.unmount();
+}
+
+section("可选的滚轮换档与触控板手势");
+function wheel(node, deltaY, extra = {}) {
+  let consumed = false;
+  node.dispatch("wheel", { currentTarget: node, deltaMode: 0, deltaY, deltaX: 0,
+    preventDefault() { consumed = true; }, stopPropagation() {}, ...extra });
+  return consumed;
+}
+async function enableWheel(c, prefs = {wheelTrack:true}) {
+  c.internals.writeSettings(prefs);
+  await settle();
+}
+{
+  const c = await setup({host:{effort:"off"}, menu:{effortLabel:"Off"}});
+  const t = () => track(c.react);
+  let oldOpened = false;
+  c.document.addEventListener("contextmenu", e => { if (e.target.closest(".ces-inline")) oldOpened = true; });
+  c.document.dispatch("contextmenu", {target:t(), stopPropagation() {}});
+  const panel = c.document.querySelector(".ces-set");
+  ok(!oldOpened && panel?.innerHTML.includes("更多档位切换方式"), "新版右键不再命中旧版监听器");
+  eq((panel.innerHTML.match(/role="tab"/g) || []).length, 3, "常用、外观、动效三个标签");
+  eq((panel.innerHTML.match(/role="tabpanel"/g) || []).length, 3, "三个设置页齐全");
+  const escape = () => {
+    const event = Object.assign(new Event("keydown", { cancelable: true }), { key: "Escape" });
+    c.bundle.window.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  ok(escape(), "打开设置时优先于宿主的 document 监听器处理 Esc");
+  eq(panel.style.display, "none", "Esc 关闭滑条设置");
+  ok(!escape(), "关闭设置后将 Esc 交还宿主");
+  for (const item of c.internals.SETTINGS_SCHEMA) {
+    const inputs = panel.innerHTML.split('data-ces-key="' + item.key + '"').length - 1;
+    eq(inputs, item.options?.length ?? 1, "设置重排后每项只出现一次 " + item.key);
+  }
+  ok(c.internals.dumpTrace().includes("knob-motion"), "诊断包含位移层几何");
+  ok(!wheel(t(), -100), "滑条滚轮默认关闭");
+  await enableWheel(c);
+  ok(!wheel(c.menu.seat, -100), "菜单展开时模型按钮不截滚轮");
+  ok(!wheel(t(), -100, {ctrlKey:true}) && !wheel(t(), 2, {deltaX:60}), "保留缩放与横向滚动");
+  for (const name of ["Low", "High", "Max"]) {
+    ok(wheel(t(), -100), "逐格消费滚轮 " + name);
+    eq(displayedEffort(c.menu.effortValueEl), name, "逐格预览 " + name);
+  }
+  ok(wheel(t(), -100), "端点不滚动消息");
+  eq(c.host.selects.length, 0, "滚轮连滚先预览");
+  await wait(160);
+  eq(c.host.selects.map(o => o.reasoningEffort).join(","), "max", "三格合并提交一次");
+  await runFrames(c);
+  c.advanceClock(240);
+  for (const dy of [2,4.5,12,100,32,8,1]) { wheel(t(), dy); c.advanceClock(12); }
+  eq(displayedEffort(c.menu.effortValueEl), "High", "触控板含惯性尾段只走一格");
+  await wait(160);
+  eq(c.host.selects.at(-1)?.reasoningEffort, "high", "向下滚降低一档");
+  c.react.unmount();
+}
+{
+  const c = await setup({menu:{open:false}});
+  await enableWheel(c);
+  ok(!track(c.react) && !wheel(c.menu.seat, 100), "收起后按钮不接管滚轮");
+  eq(c.host.selects.length, 0, "收起状态不换档");
+  c.react.unmount();
+}
+{
+  const c = await setup();
+  await enableWheel(c);
+  const node = track(c.react);
+  ok(wheel(node, 3, {deltaMode:1}), "支持按行滚动");
+  eq(displayedEffort(c.menu.effortValueEl), "Low", "向下滚一行降低一档");
+  wheel(node, -3, {deltaMode:1});
+  await wait(160);
+  eq(c.host.selects.length, 0, "反向滚回原档不提交");
+  wheel(node, -100);
+  c.react.unmount();
+  ok(!wheel(node, 100), "卸载移除监听");
+  await wait(160);
+  eq(c.host.selects.length, 0, "卸载取消待提交滚轮");
+}
+{
+  const c = await setup();
+  await enableWheel(c);
+  const node = track(c.react);
+  c.menu.close();
+  ok(!wheel(node, -100), "菜单脱离文档后立即停止接管滚轮");
+  c.bundle.flushObservers();
+  await runFrames(c);
+  ok(!wheel(c.menu.seat, -100), "关闭后悬停模型按钮不能换档");
+  c.react.unmount();
+}
+{
+  const model = structuredClone(DEFAULT_MODEL);
+  model.reasoning.efforts.unshift({id:"auto", name:"Auto"});
+  const c = await setup({host:{model,effort:"auto"},menu:{effortLabel:"Auto"}});
+  await enableWheel(c);
+  ok(!wheel(track(c.react),-100), "Auto 不接管滚轮");
+  c.react.unmount();
+}
+
+{
+  const c = await setup({reducedMotion:true});
+  await enableWheel(c);
+  const t = track(c.react);
+  wheel(t, -100);
+  eq(c.menu.seat.children[1].textContent, "High", "滚轮连滚不改宿主按钮文字节点");
+  eq(displayedEffort(c.menu.seat.children[1]), "Max", "滚轮使用覆盖文字预览");
+  t.fire("onPointerDown", {clientX:0, pointerId:1});
+  ok(!wheel(t, 100), "拖动期间滚轮不抢占");
+  await wait(160);
+  eq(c.host.selects.length, 0, "按下拖动取代尚未发出的滚轮目标");
+  t.fire("onPointerUp", {pointerId:1});
+  await settle();
+  eq(c.host.selects.at(-1)?.reasoningEffort, "off", "拖动仍以松手时预览档位为准");
+  c.react.unmount();
+}
+{
+  const c = await setup();
+  await enableWheel(c);
+  wheel(track(c.react), -100);
+  await enableWheel(c, {wheelTrack:false});
+  ok(!wheel(track(c.react), 100), "关闭设置后立即放行滚轮");
+  eq(displayedEffort(c.menu.effortValueEl), "High", "关闭设置撤销待提交的预览");
+  await wait(160);
+  eq(c.host.selects.length, 0, "关闭设置取消待提交的写回");
+  c.react.unmount();
+}
+{
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  const c = await setup({host:{select:async (selection, store) => {
+    await gate;
+    const state = store.getSnapshot();
+    store.set({...state, current:{...state.current, reasoningEffort:selection.reasoningEffort}});
+    return {ok:true};
+  }}});
+  await enableWheel(c);
+  wheel(track(c.react), -100);
+  await wait(160);
+  wheel(track(c.react), 100);
+  wheel(track(c.react), 100);
+  await wait(160);
+  eq(c.host.selects.length, 1, "在途滚轮请求不并发");
+  release();
+  await settle(20);
+  eq(c.host.selects.map(v => v.reasoningEffort).join(","), "max,low", "在途结束后只提交最新滚轮意图");
+  c.react.unmount();
+}
+{
+  const c = await setup();
+  await enableWheel(c);
+  wheel(track(c.react), -100);
+  c.host.store.set(snapshotFor({...DEFAULT_MODEL, id:"another-model"}, "high"));
+  await settle();
+  await wait(160);
+  eq(c.host.selects.length, 0, "滚轮请求不跨模型提交");
+  c.react.unmount();
+}
+
 section("同一会话切换不同档位数的模型，使用目录原名和原始 ID");
 {
   const c = await setup();
@@ -1896,6 +2236,12 @@ section("DSH 0.4 的供应商默认值与官方账户刻度");
   c.host.store.set(official);
   await settle();
   eq(c.react.findAll("tick").length, 3, "官方账户隐藏原生菜单也隐藏的 Off");
+  const selectedOff = snapshotFor(DEFAULT_MODEL, "off");
+  selectedOff.groups[0].id = selectedOff.current.provider = "deepseek-official";
+  c.host.store.set(selectedOff);
+  await settle();
+  eq(c.react.findAll("tick").length, 4, "已选择 Off 时保留当前档，即使官方账户的默认档不是 Off");
+  eq(track(c.react).getAttribute("aria-valuetext"), "Off", "不把当前 Off 误显示为中档");
   const withOff = snapshotFor({ ...DEFAULT_MODEL, reasoning: { ...DEFAULT_MODEL.reasoning, defaultEffort: "off" } });
   withOff.groups[0].id = withOff.current.provider = "deepseek-official";
   c.host.store.set(withOff);
@@ -2175,6 +2521,27 @@ section("58. 自选粒子效果与平滑吸附");
   c.react.unmount();
 }
 
+section("59b. 星点动画先批量读取，再调速");
+{
+  const c = await setup();
+  const stars = c.react.findAll("star");
+  let reads = 0;
+  let readsAtFirstWrite;
+  for (const star of stars) {
+    star.getAnimations = () => {
+      reads++;
+      return [{
+        get playbackRate() { return -1; },
+        set playbackRate(value) { readsAtFirstWrite ??= reads; },
+      }];
+    };
+  }
+  await pressAndSettle(c, 150);
+  ok(stars.length > 1 && readsAtFirstWrite === stars.length, "[59b] 首次调速前已读取全部主星动画");
+  eq(reads, stars.length, "[59b] 后续绘制复用已有动画");
+  c.react.unmount();
+}
+
 section("60. 拖动位置和星点更新频率独立");
 {
   const c = await setup();
@@ -2210,6 +2577,95 @@ section("60. 拖动位置和星点更新频率独立");
   await releaseAndSettle(c);
   eq(c.host.selects.length, 1, "[60] 松手只提交一次");
   eq(c.host.selects[0].reasoningEffort, "max", "[60] 松手提交显示的 Max");
+  c.react.unmount();
+}
+
+section("60b. 手动档位按强度排序，保留未知档位位置和原始 ID");
+{
+  const c = await setup();
+  const I = c.internals;
+  const raw = ids => ids.split(",").map(id => Object.freeze({id, name:id}));
+  const ids = list => list.map(level => level.id).join(",");
+  function order(list) {
+    return ids(I.manualLevels(Object.freeze(raw(list))));
+  }
+  eq(order("on,off"), "off,on", "[60b] 开关型目录按关闭、开启排列");
+  eq(order("high,max,low,off"), "off,low,high,max", "[60b] 乱序目录从弱到强");
+  eq(order("ultra,xhigh,extra_high,medium,low,light,minimal"), "minimal,light,low,medium,extra_high,xhigh,ultra", "[60b] 扩展档位强度序");
+  eq(order("max,mid,medium,on,high,none,off"), "none,off,mid,medium,on,high,max", "[60b] 同强度的别名维持提供方顺序");
+  eq(order("HiGh,custom,LOW,auto,opaque,max"), "LOW,custom,HiGh,opaque,max", "[60b] 未知档位位置按可见手动档计算，原始 ID 保持大小写");
+  eq(order("z,constructor,__proto__,a"), "z,constructor,__proto__,a", "[60b] 全未知的模型完全保留原序");
+  c.react.unmount();
+}
+{
+  const model = {...DEFAULT_MODEL, reasoning:{defaultEffort:"high", efforts:[
+    {id:"high",name:"High"}, {id:"auto",name:"Auto"}, {id:"MAX",name:"Max"},
+    {id:"low",name:"Low"}, {id:"off",name:"Off"}
+  ]}};
+  const c = await setup({host:{model}});
+  eq(track(c.react).getAttribute("aria-valuenow"), "2", "[60b] 初始 High 映射到排序后的位置");
+  eq(c.react.findAll("tick").length, 4, "[60b] Auto 不参与手动排序");
+  eq(c.host.selects.length, 0, "[60b] 只改变显示顺序，不主动写回");
+  track(c.react).fire("onKeyDown", {key:"ArrowUp"});
+  await settle();
+  eq(c.host.selects.at(-1)?.reasoningEffort, "MAX", "[60b] 提交原始大小写 ID");
+  await runFrames(c);
+  track(c.react).fire("onKeyDown", {key:"Home"});
+  await settle();
+  eq(c.host.selects.at(-1)?.reasoningEffort, "off", "[60b] 键盘 Home 选择最弱档");
+  await runFrames(c);
+  await pressAndSettle(c, 105);
+  eq(displayedEffort(c.menu.effortValueEl), "Low", "[60b] 拖动到第二格预览 Low");
+  await releaseAndSettle(c);
+  eq(c.host.selects.at(-1)?.reasoningEffort, "low", "[60b] 松手提交对应 ID");
+  eq(model.reasoning.efforts[0].id, "high", "[60b] 宿主目录原序不变");
+  c.react.unmount();
+}
+
+section("60c. 远景动画缓存跟随实际节点");
+{
+  const c = await setup();
+  const I = c.internals;
+  I.writeSettings({effectDepth:true});
+  await settle();
+  const node = track(c.react);
+  let reads = 0;
+  let writes = 0;
+  let firstWrite;
+  const attach = el => {
+    el.getAnimations = () => {
+      reads++;
+      return [{get playbackRate() {return -1;}, set playbackRate(v) {firstWrite ??= reads; writes++;}}];
+    };
+  };
+  const far = c.react.findAll("far-star");
+  for (const el of [...far, ...c.react.findAll("star")]) attach(el);
+  let parts;
+  function refresh(depth = true) {
+    parts = I.sliderParts(node, parts);
+    I.syncParticleEffects(parts, {effectDepth:depth});
+    I.paintPosition(parts, 1, 4, null);
+  }
+  refresh();
+  eq(firstWrite, 30, "[60c] 两层共 30 颗星全部读完后才调速");
+  refresh();
+  eq(reads, 30, "[60c] 同节点重渲染时两层均复用动画");
+  eq(writes, 60, "[60c] 缓存命中仍能调速");
+  const old = far.at(-1);
+  const field = old.parentNode;
+  old.remove();
+  const replacement = c.document.createElement("span");
+  field.appendChild(replacement);
+  replacement.getAnimations = () => { reads++; return []; };
+  refresh();
+  eq(reads, 31, "[60c] 数量不变但节点被替换，仅重读新节点");
+  attach(replacement);
+  refresh();
+  eq(reads, 32, "[60c] 空动画下次重试");
+  refresh(false);
+  eq(parts.farStars.length, 0, "[60c] 关闭远景时丢弃旧引用");
+  refresh();
+  ok(parts.farStars.every(star => !far.includes(star.el) && !star.animations), "[60c] 重新启用不沿用旧节点的动画");
   c.react.unmount();
 }
 
@@ -2666,19 +3122,25 @@ section("Persistent 覆盖原生档位，Agent 和 Bot 共用推理滑条");
   ok(hasModes(), "能切换推理模式的模型使用细轨道和圆形旋钮");
   eq(c.react.find("persistent").getAttribute("aria-pressed"), "false", "独立 ∞ 按钮初始为关闭状态");
   ok(c.react.find("persistent").getAttribute("aria-label").includes("本地持续模式"), "∞ 说明本地模式，不承诺托管时长");
-  await press("End");
-  eq(track(c.react).getAttribute("aria-valuetext"), "Max", "End 选中原生最高档");
+  await press("ArrowRight");
+  eq(track(c.react).getAttribute("aria-valuetext"), "Max", "High 右侧是原生最高档");
   eq(mode(), "off", "拖到最高档仍保留两个独立圆钮");
   eq(c.menu.effortRow.style.boxShadow, "", "星空只画在滑条内部");
   const maxAccent = accent();
   eq(c.host.selects[0]?.reasoningEffort, "max", "只提交模型原有档位");
   eq(calls.length, 1, "选择原生档位不写模式");
-  await press("End");
+  await pressAndSettle(c, 286);
+  await releaseAndSettle(c);
   eq(c.host.selects.length, 1, "重复选择同一档位不会重复提交");
   await press("ArrowLeft");
   eq(c.host.selects[1]?.reasoningEffort, "high", "方向键返回上一档");
   const highAccent = accent();
+  await enableWheel(c);
+  ok(wheel(track(c.react), -100), "先用滚轮预览 Max");
   await toggle();
+
+  await wait(160);
+  eq(c.host.selects.length, 2, "切入 Persistent 取消尚未提交的滚轮目标");
   eq(displayed(), "Persistent", "∞ 临时覆盖 High");
   eq(c.menu.seat.getAttribute("aria-label"), "选择模型，当前 High Test，推理等级 Persistent", "读屏名称只替换档位，不改同名模型");
   eq(Object.keys(calls.at(-1)).sort().join(), "model,persistent,provider,sessionId", "模式请求只保存 Persistent");
@@ -2688,17 +3150,20 @@ section("Persistent 覆盖原生档位，Agent 和 Bot 共用推理滑条");
   eq(accent(), c.menu.effortValueEl.style.color, "加速闪电和 Persistent 标题同步");
   eq(c.menu.effortRow.style.boxShadow, "", "Persistent 没有额外的彩色边框");
   eq(c.menu.seat.getAttribute("title"), "High Test · Persistent", "悬停时也显示 Persistent");
-  eq(track(c.react).getAttribute("aria-disabled"), "true", "Persistent 禁用滑条");
+  ok(track(c.react).getAttribute("aria-disabled") !== "true", "Persistent 与普通档位共用可拖动的滑条");
+  eq(track(c.react).getAttribute("aria-valuemax"), "4", "∞ 是 Max 后的第五档");
+  eq(track(c.react).getAttribute("aria-valuenow"), "4", "∞ 的位置与 Max 区分");
   eq(track(c.react).getAttribute("aria-valuetext"), "Persistent", "滑条播报持续模式");
   ok(track(c.react).getAttribute("title").includes("额度"), "持续模式提示用量影响");
   ok(c.react.find("persistent").getAttribute("aria-label").includes("恢复"), "读屏提示如何退出持续模式");
   const before = calls.length;
-  await press("Home");
-  track(c.react).fire("onPointerDown", { button: 0, clientX: 10 });
-  track(c.react).fire("onPointerUp", { button: 0, clientX: 10 });
+  await pressAndSettle(c, 105);
+  eq(displayed(), "Low", "从 ∞ 直接按在普通档时实时预览");
+  track(c.react).fire("onPointerCancel", { pointerId: 1 });
   await settle();
-  eq(calls.length, before, "锁定期间键盘与指针不写档位");
-  eq(c.host.selects.length, 2, "锁定期间保留 DSH 原始档位");
+  eq(displayed(), "Persistent", "取消拖动恢复 ∞");
+  eq(calls.length, before, "取消预览不写开关");
+  eq(c.host.selects.length, 2, "取消预览保留 DSH 原始档位");
   c.menu.seat.setAttribute("title", "GPT Chat · High");
   await setModel({ ...model, id: "unsupported-wire" });
   eq(c.menu.seat.getAttribute("title"), "GPT Chat · High", "切换模型时不覆盖宿主自己的新提示");
@@ -2712,8 +3177,9 @@ section("Persistent 覆盖原生档位，Agent 和 Bot 共用推理滑条");
   eq(displayed(), "High", "键盘关闭持续模式恢复之前的原生档位");
   eq(mode(), "off", "关掉 ∞ 后恢复独立按钮");
   eq(accent(), highAccent, "关掉 ∞ 后恢复闪电颜色");
+  await press("ArrowRight");
   await press("End");
-  await toggle();
+  eq(displayed(), "Persistent", "End 选中最右的 ∞");
   await toggle();
   eq(track(c.react).getAttribute("aria-valuetext"), "Max", "最高档也能从 Persistent 原样复原");
   const prior = calls.length;
@@ -2730,12 +3196,134 @@ section("Persistent 覆盖原生档位，Agent 和 Bot 共用推理滑条");
   eq(calls.length, prior + 2, "第三方模型只读取一次模式");
   const original = displayed();
   await toggle();
-  eq(displayed(), "Persistent", "第三方模型也能锁定持续模式");
+  eq(displayed(), "Persistent", "第三方模型也能进入持续模式");
   eq(calls.at(-1).model, DEFAULT_MODEL.id, "模式绑定原模型 ID");
-  eq(track(c.react).getAttribute("aria-disabled"), "true", "第三方持续模式也锁定滑条");
+  ok(track(c.react).getAttribute("aria-disabled") !== "true", "第三方持续模式也能直接拖回普通档位");
   await toggle();
   eq(displayed(), original, "第三方模型退出后恢复原档");
   eq(c.host.selects.length, 3, "新模式不会写入 DSH 的模型偏好");
+  c.react.unmount();
+}
+
+
+section("Persistent 是最高档后的可拖动位置，切换只提交最终落点");
+for (const motion of ["fast", "smooth", "quick", "full"]) {
+  const c = await setup();
+  const persisted = [];
+  let fail = false;
+  c.document.baseURI = "https://dsh.local/";
+  c.bundle.window.__DSH_TRANSPORT__ = { async fetch(url, init) {
+    if (!url.endsWith("/reasoning")) throw new Error(url);
+    const body = JSON.parse(init.body);
+    if (typeof body.persistent === "boolean") {
+      persisted.push(body.persistent);
+      if (fail) return new Response("拒绝更改", { status: 409 });
+    }
+    return Response.json({ canPersist: true, persistent: body.persistent ?? false });
+  } };
+  c.internals.writeSettings({ motion, wheelTrack: true, studio: true });
+  const model = { ...DEFAULT_MODEL, id: "codex/gpt-6.3-astra" };
+  c.host.store.set(snapshotFor(model, "high"));
+  await settle(30);
+  const rail = () => track(c.react);
+  const point = (x, event, fromIcon = false) => {
+    const target = fromIcon ? c.react.find("persistent") : rail();
+    target.fire(event, { clientX: x, pointerId: 1, button: 0 });
+  };
+  const label = () => rail().getAttribute("aria-valuetext");
+  const settled = async () => { await settle(42); await runFrames(c); };
+  const efforts = () => c.host.selects.map(x => x.reasoningEffort).join();
+  ok(!!c.react.find("persistent"), motion + " 无 Canvas 时保留可拖动的基础滑条");
+  point(200, "onPointerDown");
+  point(286, "onPointerMove");
+  eq(label(), "Max", motion + " 最高原生档仍是独立的落点");
+  point(322, "onPointerMove");
+  eq(label(), "Persistent", motion + " 越过间隔立即预览 ∞，无需蓄力");
+  point(105, "onPointerMove");
+  eq(label(), "Low", motion + " 不松手可以退回任意档");
+  point(322, "onPointerMove");
+  eq(persisted.length, 0, motion + " 经过 ∞ 不修改模式");
+  point(322, "onPointerUp");
+  await settled();
+  eq(persisted.join(), "true", motion + " 只提交一次 ∞");
+  eq(efforts(), "", motion + " 不覆盖先前的手动档，不传虚构 effort");
+  eq(label(), "Persistent", motion + " 保存后保持 ∞");
+  point(322, "onPointerDown", true);
+  point(105, "onPointerMove", true);
+  eq(label(), "Low", motion + " 可以抓住 ∞ 直接左拖");
+  point(105, "onPointerUp", true);
+  c.react.find("persistent").fire("onClick", { detail: 1 });
+  await settled();
+  eq(persisted.join(), "true,false", motion + " 松手后的浏览器 click 不重复切换");
+  eq(efforts(), "low", motion + " 松手选择精确档位");
+  eq(label(), "Low", motion + " 退出后显示新的手动档");
+  rail().fire("onKeyDown", { key: "End" });
+  await settled();
+  fail = true;
+  point(286, "onPointerDown");
+  point(286, "onPointerUp");
+  await settled();
+  eq(label(), "Persistent", motion + " 关闭 ∞ 失败还原显示");
+  eq(efforts(), "low", motion + " 关闭失败不更改模型偏好");
+  eq(c.react.find("error")?.textContent, "拒绝更改", motion + " 失败显示原始错误");
+  fail = false;
+  rail().fire("onKeyDown", { key: "ArrowLeft" });
+  await settled();
+  eq(label(), "Max", motion + " ∞ 左边一档是 Max");
+  eq(efforts(), "low,max", motion + " 左移实际写回 Max");
+  ok(wheel(rail(), -100), motion + " 最高档滚轮上移到 ∞");
+  await wait(160);
+  await settled();
+  eq(label(), "Persistent", motion + " 滚轮可进 ∞");
+  ok(wheel(rail(), 100), motion + " 滚轮从 ∞ 下移到 Max");
+  await wait(160);
+  await settled();
+  eq(label(), "Max", motion + " 滚轮可出 ∞");
+  eq(efforts(), "low,max", motion + " 回到原来的 Max 不重复写回");
+  c.react.unmount();
+}
+
+section("快速拖过间隔与延迟保存不会污染下一次选择");
+for (const action of ["switch", "replace", "no-move"]) {
+  const c = await setup();
+  const model = { ...DEFAULT_MODEL, id: "auto/gpt-5" };
+  const gate = Promise.withResolvers();
+  const writes = [];
+  c.document.baseURI = "https://dsh.local/";
+  c.bundle.window.__DSH_TRANSPORT__ = { async fetch(url, init) {
+    if (!url.endsWith("/reasoning")) throw new Error(url);
+    const body = JSON.parse(init.body);
+    if (body.persistent !== undefined) {
+      writes.push([body.model, body.persistent]);
+      if (!body.persistent) await gate.promise;
+    }
+    return Response.json({ canPersist: true, persistent: body.persistent ?? body.model === model.id });
+  } };
+  c.host.store.set(snapshotFor(model, "high"));
+  await settle(32);
+  const rail = () => track(c.react);
+  const press = (x) => {
+    rail().fire("onPointerDown", { clientX: x, pointerId: 1 });
+    rail().fire("onPointerUp", { clientX: x, pointerId: 1 });
+  };
+  if (action === "no-move") {
+    rail();
+    const icon = c.react.find("persistent");
+    icon.fire("onPointerDown", { clientX: 322, pointerId: 1 });
+    // Fast flicks can release before the first pointermove.
+    icon.fire("onPointerUp", { clientX: 105, pointerId: 1 });
+  } else press(105);
+  await settle(16);
+  eq(c.host.selects.length, 0, action + " 先等待退出 ∞ 成功");
+  if (action === "switch") c.host.store.set(snapshotFor(DEFAULT_MODEL, "max"));
+  if (action === "replace") press(286);
+  await settle(16);
+  gate.resolve();
+  await settle(64);
+  await runFrames(c);
+  eq(JSON.stringify(writes), JSON.stringify([[model.id, false]]), action + " 只对原路由关闭一次 ∞");
+  eq(c.host.selects.map(s => s.reasoningEffort).join(),
+    action === "switch" ? "" : action === "replace" ? "max" : "low", action + " 仅提交仍在同一路由的最终目标");
   c.react.unmount();
 }
 

@@ -41,6 +41,8 @@
     "lib",
     "locale",
     "docs/persistent-compatibility.md",
+    "docs/usage.md",
+    "docs/development.md",
     "cordis.patch.yml",
     "screenshots.json",
     "install-profile.ps1",
@@ -51,6 +53,7 @@
     "NOTICE",
     "test",
     "preview/make-preview.mjs",
+    "preview/studio",
     "preview/panel.html",
     "preview/screenshots/model-selector.png",
     "preview/screenshots/ds-bot.png",
@@ -62,7 +65,7 @@
     "CONTRIBUTORS.md"
   ],
   "scripts": {
-    "test": "node test/client.test.mjs && node test/host.test.mjs",
+    "test": "node test/client.test.mjs && node test/persistent.test.mjs && node test/host.test.mjs",
     "test:dsh": "node test/adapter.integration.mjs",
     "preview": "node preview/make-preview.mjs",
     "pack": "powershell -NoProfile -ExecutionPolicy Bypass -File ./pack-dist.ps1"

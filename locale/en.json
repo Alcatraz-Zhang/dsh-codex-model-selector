@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Codex Model Selector",
-    "description": "Use the same reasoning slider in classic Agent and DS Bot. Click the bolt to change GPT speed. Use ∞ on eligible Responses and Chat Completions routes for local Persistent mode, which guides the model to follow through on multi-step tasks, work around setbacks and verify results. Set member speeds in Agent Teams plan review. Availability and pricing depend on the gateway and provider."
+    "description": "Adjust reasoning in classic Agent and DS Bot. Slide to ∞ for local Persistent mode or drag back to any level. Use the bolt to change GPT speed, or set member speeds in Agent Teams plan review."
   }
 }

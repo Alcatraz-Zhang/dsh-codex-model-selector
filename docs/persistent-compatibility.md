@@ -4,15 +4,15 @@
 
 ## 先看结论
 
-有明显的功能重叠。星空滑条、∞ 开关、持续任务提示和本地等待都已有同类实现。这个项目适合希望在 **经典 Agent 和 DS Bot 用同一套控件，在 Responses 和 Chat Completions 路由上引导模型持续推进任务、改进方案并验证交付结果** 的用户。若需求是设定独立的验收人、跑满指定轮数，或用任意模型在会话空闲时继续工作，DSH Goal 或专门的任务管理插件更合适。
+有明显的功能重叠。星空滑条、∞ 档位、持续任务提示和本地等待都已有同类实现。这个项目适合希望在 **经典 Agent 和 DS Bot 用同一套控件，在 Responses 和 Chat Completions 路由上引导模型持续推进任务、改进方案并验证交付结果** 的用户。若需求是设定独立的验收人、跑满指定轮数，或用任意模型在会话空闲时继续工作，DSH Goal 或专门的任务管理插件更合适。
 
 | 执行过程 | 本插件的行为 |
 | --- | --- |
-| 选中 ∞ | 分会话、供应商和模型保存开关。保留 DSH 的原始推理档位。 |
+| 选中 ∞ | 按会话、供应商和模型分别保存选择。保留 DSH 的原始推理档位。 |
 | 本轮的每次实际模型请求 | GPT-6.3 Astra 的 Responses 路由沿用 Codex 的 `disabled` 映射，其他受支持路由使用 DSH 目录里的最高档。按本轮状态加入工作指令和时间预算。速度独立。 |
 | 工具执行与续接 | 根据工具结果检查假设、解决障碍和复验。依赖外部结果且暂无其他可做的工作时，可用本地时钟和等待工具。 |
 | 到达停止条件 | 模型可随时完成。插件不发起第二次验收请求，不创建或续订 Goal，不改变文件权限，不在宿主外定时唤醒。 |
-| 关闭 ∞ | 唤醒本地等待。下一次请求撤掉持续模式指令和覆盖，继续使用原档位。停止当前生成请用 DSH 的停止按钮。 |
+| 关闭 ∞ | 唤醒本地等待。下一次请求撤掉持续模式指令和覆盖，轻点 ∞ 恢复原档，向左拖动则使用新选中的档位。停止当前生成请用 DSH 的停止按钮。 |
 
 ## 与开源 Codex 的对应关系
 
@@ -54,7 +54,9 @@ DSH 通常不提供 Codex 的模型目录信息。本插件在缺少有效预算
 
 ## DSH 的档位选择
 
-DSH 的 [pi-ai 适配器](https://unpkg.com/@deepseek-ai/dsh-llm-pi-ai@0.4.0-rc.2/src/adapter.ts)在发请求前校验档位。无条件传 `max` 可能在本地触发 `UNSUPPORTED_REASONING_EFFORT`。[目录](https://unpkg.com/@deepseek-ai/dsh-llm-pi-ai@0.4.0-rc.2/src/models.ts)按强度排列可选档位。自 `1.5.1` 起，所有 Chat Completions 和除 GPT-6.3 Astra 之外的 Responses 路由取当前快照中最后一个手动推理档，只替换这次调用的 `reasoningEffort`，让 pi-ai 继续处理供应商映射。Chat 的工作指令随首条系统消息发送，时间预算续期时才更新窗口时间，避免每次工具返回都改动开头的时间戳。
+DSH 的 [pi-ai 适配器](https://unpkg.com/@deepseek-ai/dsh-llm-pi-ai@0.4.0-rc.2/src/adapter.ts)在发请求前校验档位。无条件传 `max` 可能在本地触发 `UNSUPPORTED_REASONING_EFFORT`。自 `1.5.1` 起，所有 Chat Completions 和除 GPT-6.3 Astra 之外的 Responses 路由都从[模型目录](https://unpkg.com/@deepseek-ai/dsh-llm-pi-ai@0.4.0-rc.2/src/models.ts)选择最高有效手动档，只替换这次调用的 `reasoningEffort`，由 pi-ai 处理供应商映射。Chat 的工作指令随首条系统消息发送，时间预算续期时才更新窗口时间，避免每次工具返回都改动开头的时间戳。
+
+合入原滑条 2.0.8 后，开发分支的滑条与请求适配都按强度排列已知档位。即使目录按 `high, low, medium` 返回，∞ 也会选 `high`。供应商自定义档位保留原位置，例如 `high, low, expert` 排序后为 `low, high, expert`，∞ 会使用最右侧的 `expert`。这不会改动 DSH 的模型目录或已保存的手动档位。
 
 以下结果来自 DSH `0.4.0-rc.2` 和 pi-ai `1.12.0` 内置模型的离线请求截取。每一项都与同一模型手选最高档的请求做了比较。没有访问付费服务。
 
