@@ -16,30 +16,35 @@
 
 点 **∞** 开启 Persistent，深紫色轨道会延伸至最右端，∞ 成为圆形滑块。此时滑条锁定，闪电仍可调速。在原位置再点一次即可恢复之前的推理等级。**Persistent 默认关闭**，按会话、供应商和完整模型 ID 记忆，与速度分开保存。
 
-**∞ 根据 DSH 当前模型目录和协议显示。** 需要 pi-ai 适配器、手动推理档位和工具调用支持。模型经由 Magpie、ZenMux 或直接连接供应商，选择规则相同。
-
-| DSH 路由 | 打开 ∞ 时的推理设置 |
-| --- | --- |
-| Responses 或 Azure Responses，完整 Model ID 含 `gpt`，忽略大小写 | 沿用开源 Codex 的 `reasoning.effort = "disabled"` 映射。上游需要能识别该值。 |
-| 其他 Responses 或 Azure Responses | 使用当前模型在 DSH 目录里列出的最高有效推理档。 |
-| Chat Completions，包括 GPT | 使用当前模型在 DSH 目录里列出的最高有效推理档。 |
-| 其他协议或没有手动推理档 | 隐藏 ∞。原有模型和推理控件照常工作。 |
-
-例如，`auto/auto/vendor-model` 的最高档是 High 时，插件将本次调用的档位设为 High，由 DSH 和 pi-ai 生成供应商所需的参数。只支持开关的模型可能只收到 `thinking.type = "enabled"` 或 `enable_thinking = true`。插件不探测远端能力，目录与实际模型可能不一致。网关把带 `gpt` 的 Responses 路由转发给其他模型时，也会收到 `disabled`，请核对网关映射。上游报错由 DSH 原样处理，插件不自动重试或降档。
-
 ### Persistent 如何推进任务
 
-开启 ∞ 后，插件参考[开源 Codex 的本地实现](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/core/src/context/world_state/persistent_mode.rs)，在发往模型的请求中附加[本轮工作指令](lib/persistent-mode.js)。简单问题直接回答。复杂任务先明确完成标准，执行并核验结果，遇到新消息时调整计划，完成、取消、受阻或需要授权时停下。模型沿用 DSH 系统指令、Bot 人格、工具可见性和审批规则。插件不额外调用模型验收结果。
+**∞ 适合需要多步完成、反复验证的任务。** 插件参考[开源 Codex 的本地实现](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/core/src/context/world_state/persistent_mode.rs)，在请求里加入[本轮工作指令](lib/persistent-mode.js)。简单问题直接回答。处理复杂任务时，指令要求模型跟踪目标和约束，遇到障碍查明原因、尝试其他可行办法，交付前逐项验证。对开放性任务，还要检验关键假设，找出并改善初稿中的薄弱环节。
 
-**本地运行的是时钟、等待和时间管理。** 推理和工具结果仍会通过所选网关发给模型，持续工作可能显著增加用量和费用。一个用户任务可以包含多次模型请求和工具调用，任务结束后插件不会自动开新一轮。开关偏好会保留。DSH 的 `/goal` 单独控制跨轮执行，插件不会创建、暂停或接管已有 Goal。
+例如，让 Agent 修复一次升级引入的回归，它应先复现问题，再定位原因、修复、补测试，最后检查相关功能是否仍然正常。让它比较几种技术方案，它应核实依据、查找反例，再根据实际约束调整建议。只有在依赖外部结果且手头没有其他可推进的工作时，才需要等待。
+
+模型沿用 DSH 的权限、工具范围和 Bot 人格。指令能引导模型继续工作，但无法保证完成质量。插件不发起额外的验收请求，不创建或接管 DSH Goal。若模型提交最终回答，本轮即结束。模型和网关按实际请求计费，持续执行可能显著增加用量。
+
+### ∞ 如何选择推理档位
+
+需要 DSH 的 pi-ai 适配器和可用的手动推理档。使用 Magpie、ZenMux 或直连供应商时，插件都按本地模型目录和协议选择参数。
+
+| DSH 路由 | 开启 ∞ 后的推理设置 |
+| --- | --- |
+| Responses 或 Azure Responses，模型 ID 最后一段完整匹配 `gpt-6.3-astra`，忽略大小写 | 采用开源 Codex 的 `reasoning.effort = "disabled"` 映射。上游需要能识别该值。 |
+| 其他 Responses 或 Azure Responses，包括 GPT-6.2 Astra、GPT-5.5 | 选择 DSH 目录中该模型的最高有效手动档。 |
+| 所有 Chat Completions，包括 GPT-6.3 Astra | 选择 DSH 目录中该模型的最高有效手动档。 |
+| 其他协议或没有手动推理档 | 隐藏 ∞，原有模型和推理控件照常工作。 |
+
+`gpt-6.3-astra`、`auto/auto/gpt-6.3-astra` 和 `codex/GPT-6.3-ASTRA` 都能匹配。`gpt-6.3-astra-mini`、自定义别名或仅在路由组名称里含 Astra 的 ID 使用目录最高档。闪电仍按 `/gpt/i` 匹配完整 ID，与 ∞ 分开判断。
+
+DSH 和 pi-ai 负责把手动档转换成供应商参数。只支持开关的模型可能只收到 `thinking.type = "enabled"` 或 `enable_thinking = true`。插件不探测上游能力，无法识别网关在同一 ID 下实际分配的模型。上游报错由 DSH 原样处理，插件不自动重试或降档。
+
+<details>
+<summary>时间预算与可中断的等待</summary>
 
 **时间预算** 从这轮首次启用 Persistent 的请求算起。DSH 未提供模型时间配置时，本插件参照 [Codex 的长任务测试](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/core/tests/suite/snapshots/all__suite__scenarios__persistent_deadline_refreshes_during_an_unattended_turn.snap) 给出 24 小时预算。仍在运行的任务满 12 小时后，下次模型请求会从当时起刷新一次预算。中间跨过几个周期也只刷新一次。模型可以提前完成。刷新不会发起请求、唤醒空闲会话或重启 DSH，24 小时也不构成总时长或费用上限。
 
-### 等待和唤醒
-
-例如，开启 ∞ 后可以说「帮我盯这次实验。每隔 30 分钟检查一次，未完成就调用等待工具。成功、失败或 6 小时后停止并汇报」。模型调用 `codex_sleep` 时，DSH 保持当前轮，计时期间这个工具不发模型请求。醒来后的检查仍会消耗用量。
-
-**避免空转**　若会话中已有激活的 DSH Goal，可先用 `/goal pause` 暂停。只开 ∞ 时，模型若提前提交最终回答，监控也会结束。插件没有常驻进程或文件监听，不能保证断流、截断或应用重启后继续。需要无人值守的可靠通知时，可由实验程序发完成通知，或另设有检查间隔和停止条件的心跳任务。
+模型可在当前轮内等待构建、部署或实验结束。计时本身不请求模型，恢复工作时仍会消耗用量。若会话已有独立的 DSH Goal，目标仍可能在本轮结束后自动续轮。需要时可用 `/goal pause` 暂停它。
 
 - **读时间**　DSH 的 `codex_curr_time({})` 返回本机 UTC 时间。Responses 会在请求中随消息附上时间提醒，Chat Completions 会标注当前预算窗口起点和截止时间。需要准确的当前时间时调用本地时钟。
 - **等任务**　DSH 已有 `wait_agent`（10 秒至 1 小时）和 `job_output`，分别适合等收件箱消息和已有后台任务。DS Bot 可能隐藏 `wait_agent`。插件保持宿主的工具权限。
@@ -55,10 +60,12 @@
 
 在 DSH 的程序化工具模式或 DS Bot 的 Code Mode 下，模型可能要通过 `run_code` 调用 `tools.codex_curr_time` 或 `tools.codex_sleep`。实际等待时间仍受宿主的工具策略、脚本时限和会话生命周期约束。DS Bot 可能在插话时先返回脚本运行状态，再发送脚本完成通知，产生额外模型调用。插件会在相应工具可见时提示模型用 `wait_for_script` 跟进同一脚本。
 
+</details>
+
 <details>
 <summary>Persistent 会给网关发送什么？</summary>
 
-开启 ∞ 后，**GPT Responses** 请求的推理参数如下。其他推理字段、已有工具和独立的速度设置会保留。
+开启 ∞ 后，**GPT-6.3 Astra 的 Responses** 请求采用以下兼容映射。其他推理字段、已有工具和独立的速度设置会保留。
 
 ```json
 {
@@ -66,7 +73,7 @@
 }
 ```
 
-`disabled` 是开源 Codex 对 Persistent 的[请求映射](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/protocol/src/openai_models/reasoning_effort.rs#L36-L37)。本插件不依赖托管的 `reasoning.experimental.persistent` 和 `clock`。仅当模型元数据明确启用 Responses Lite 时，才另外写入 `reasoning.context = "all_turns"` 和 `parallel_tool_calls = false`。普通 GPT 路由不会因模型名而自动启用 Lite。
+`disabled` 是开源 Codex 对 Persistent 的[请求映射](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/protocol/src/openai_models/reasoning_effort.rs#L36-L37)。本插件不依赖托管的 `reasoning.experimental.persistent` 和 `clock`。仅当模型元数据明确启用 Responses Lite 时，才另外写入 `reasoning.context = "all_turns"` 和 `parallel_tool_calls = false`。[OpenAI 公开 API 的托管持续推理](https://developers.openai.com/api/docs/guides/persistent-reasoning)要求省略固定 effort 并提供托管时钟。这里采用 Codex 客户端的映射，直连服务和网关对 `disabled` 的处理可能不同。
 
 对于其他 Responses 和所有 Chat Completions 路由，插件在 DSH 校验前为单次调用选定最高档，不把 `disabled` 写入请求，不改动供应商的思考开关、工具声明和推理历史。Chat Completions 保留原有首条 system 或 developer 消息，将工作指令和时间预算附在末尾。没有这类消息时加入一条 system 消息。
 
@@ -126,7 +133,7 @@ Ultrafast 再点一次回到 Standard，清除当前组合的速度设置。DSH 
 
 ## 安装
 
-`1.5.0` 将本地 Persistent 扩展到 Chat Completions 和非 GPT 的 Responses 路由。升级会保留已有的 ∞ 开关、原始推理档、速度偏好和外观设置。相同会话、供应商和模型 ID 切换协议后，按新协议选择请求参数。尚未发布到 npm 的版本请用本地安装包试用。
+`1.5.1` 修正了 `1.5.0` 对 GPT 模型的判断。只有 GPT-6.3 Astra 的 Responses 路由使用 `disabled`，其他适用模型使用 DSH 目录最高档。升级会保留已有的 ∞ 开关、原始推理档、速度偏好和外观设置。相同会话、供应商和模型 ID 切换协议后，按新协议选择请求参数。尚未发布到 npm 的版本请用本地安装包试用。
 
 已通过 npm 安装的用户，在「已安装插件 → Codex 模型选择器 → 版本」点击「重新检查」，选择新版本并点击「更新」，按提示重启 DSH。从 Git 分支切换到 npm 时，先卸载分支版选择器，再用下方包名安装。
 
@@ -155,7 +162,7 @@ dsh plugin --profile web add dsh-codex-model-selector
 在桌面版中解压 ZIP，在「添加插件」中填入包含 `package.json` 的插件目录绝对路径。DSH Web 可以直接安装本地 npm 压缩包。将下面的路径换成实际下载位置。
 
 ```sh
-dsh plugin --profile web add /path/to/dsh-codex-model-selector-1.5.0.tgz
+dsh plugin --profile web add /path/to/dsh-codex-model-selector-1.5.1.tgz
 ```
 
 要试用独立分支上的代码，在「添加插件」中粘贴以下完整地址，保留 `#` 后的分支名。

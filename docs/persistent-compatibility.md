@@ -1,16 +1,16 @@
 # DSH 里的 Persistent 与同类插件
 
-核对日期为 2026 年 12 月 30 日。这里关注三个问题。谁在控制模型请求？当前轮结束后，谁会再开一轮？两个插件能否共用同一个模型菜单？
+模型目录与本插件于 2026 年 12 月 31 日核对，同类插件沿用 12 月 30 日的版本。这里关注三个问题。谁在控制模型请求？当前轮结束后，谁会再开一轮？两个插件能否共用同一个模型菜单？
 
 ## 先看结论
 
-有明显的功能重叠。星空滑条、∞ 开关、持续任务提示和本地等待都已有同类实现。这个项目适合希望在 **经典 Agent 和 DS Bot 用同一套控件，在 Responses 和 Chat Completions 路由上用本地工具管理当前任务的等待与时间预算** 的用户。若需求是设定独立的验收人、跑满指定轮数，或用任意模型在会话空闲时继续工作，DSH Goal 或专门的任务管理插件更合适。
+有明显的功能重叠。星空滑条、∞ 开关、持续任务提示和本地等待都已有同类实现。这个项目适合希望在 **经典 Agent 和 DS Bot 用同一套控件，在 Responses 和 Chat Completions 路由上引导模型持续推进任务、改进方案并验证交付结果** 的用户。若需求是设定独立的验收人、跑满指定轮数，或用任意模型在会话空闲时继续工作，DSH Goal 或专门的任务管理插件更合适。
 
 | 执行过程 | 本插件的行为 |
 | --- | --- |
 | 选中 ∞ | 分会话、供应商和模型保存开关。保留 DSH 的原始推理档位。 |
-| 本轮的每次实际模型请求 | GPT Responses 沿用 Codex 的 `disabled` 映射，其他受支持路由使用 DSH 目录里的最高档。按本轮状态加入工作指令和时间预算。速度独立。 |
-| 工具执行与续接 | 优先使用对应任务本身的等待机制。在 DSH 内通过 `codex_curr_time` 查看 UTC 时间，用 `codex_sleep` 定时等待或响应插话。 |
+| 本轮的每次实际模型请求 | GPT-6.3 Astra 的 Responses 路由沿用 Codex 的 `disabled` 映射，其他受支持路由使用 DSH 目录里的最高档。按本轮状态加入工作指令和时间预算。速度独立。 |
+| 工具执行与续接 | 根据工具结果检查假设、解决障碍和复验。依赖外部结果且暂无其他可做的工作时，可用本地时钟和等待工具。 |
 | 到达停止条件 | 模型可随时完成。插件不发起第二次验收请求，不创建或续订 Goal，不改变文件权限，不在宿主外定时唤醒。 |
 | 关闭 ∞ | 唤醒本地等待。下一次请求撤掉持续模式指令和覆盖，继续使用原档位。停止当前生成请用 DSH 的停止按钮。 |
 
@@ -18,9 +18,13 @@
 
 核对的是 [openai/codex 的 cfbdbdc 提交](https://github.com/openai/codex/commit/cfbdbdcc4a6308425c91e70d30fca332f1bdd530)。本项目用 JavaScript 实现对应的 DSH 行为，保留 DSH 自己的传输、权限、会话、工具执行和错误处理。
 
+[Codex 的选择器](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/tui/src/model_catalog.rs#L111-L117)检查每个模型声明的推理档。该提交[内置目录](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/models-manager/models.json#L4-L76)里有 15 个模型，只有 `gpt-6.3-astra` 列出了 `persistent`。[官方操作说明](https://learn.chatgpt.com/docs/long-running-work)也指定 GPT-6.3 Astra。其他模型即使包含持续执行提示文本，也不能据此判断支持这个协议。
+
+DSH 目录通常只告诉插件有哪些手动档位。为避免把 `disabled` 发给普通 GPT，`1.5.1` 对 Responses 和 Azure Responses 路由只匹配完整 ID 或最后一个 `/` 后的 `gpt-6.3-astra`，忽略大小写。其他符合条件的路由使用本地持续执行指令和 DSH 最高档。这个规则只控制请求参数，不限制其他模型的 ∞，也不改变闪电的 `/gpt/i` 规则。
+
 | Codex 的公开实现 | 本插件的适配 |
 | --- | --- |
-| [Persistent 请求映射](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/protocol/src/openai_models/reasoning_effort.rs#L36-L37) | 仅 GPT Responses 使用这项映射。请求使用 `reasoning.effort = "disabled"`，不发托管 `clock`、实验性 `reasoning.experimental.persistent` 或与之冲突的固定档位。 |
+| [Persistent 请求映射](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/protocol/src/openai_models/reasoning_effort.rs#L36-L37) | 仅 GPT-6.3 Astra 的 Responses 路由使用这项映射。请求使用 `reasoning.effort = "disabled"`，不发托管 `clock`、实验性 `reasoning.experimental.persistent` 或与之冲突的固定档位。 |
 | [推理上下文](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/core/src/client.rs#L1375-L1380)和[并行工具设置](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/core/src/client.rs#L1557) | 本地模型明确声明 `use_responses_lite: true` 或 `useResponsesLite: true` 时，才额外写入 `context: "all_turns"` 并关闭并行工具调用。插件不启用 Lite 传输，不模拟 Codex 客户端请求头。 |
 | [本轮指令与截止时间更新](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/core/src/context/world_state/persistent_mode.rs) | 本轮首次请求使用自行编写的 DSH 指令，保留 Bot 人格和权限。只提示当前可用的工具。新预算生效时只追加替换截止时间的说明。 |
 | [时钟](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/core/src/tools/handlers/current_time.rs)和[睡眠](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/core/src/tools/handlers/sleep.rs) | 将 `clock.curr_time` 和 `clock.sleep` 适配为 DSH 函数 `codex_curr_time`、`codex_sleep`。时钟用 `YYYY-MM-DD HH:MM:SS UTC` 格式。等待返回 `elapsed_ms` 与 `reason`。插话唤醒，关闭 ∞ 结束等待，停止或卸载清理计时器。 |
@@ -29,7 +33,7 @@
 
 DSH 通常不提供 Codex 的模型目录信息。本插件在缺少有效预算时采用[开源测试里的时间示例](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/core/tests/suite/snapshots/all__suite__scenarios__persistent_deadline_refreshes_during_an_unattended_turn.snap)，从本轮首次启用起给出 24 小时预算。仍在运行的任务满 12 小时后，在下一次模型请求时刷新。错过多个周期只按当前时间刷新一次。这个默认值由本插件选择，实际用量由网关和模型决定。插件没有模拟 Codex 专属的价格单位或费用预算，也不保证模型会一直工作到截止时间。等待工具会拒绝会超出当前预算的等待，其他工作由模型和 DSH 自身管理。
 
-[OpenAI 的托管持续推理协议](https://developers.openai.com/api/docs/guides/persistent-reasoning)是本插件 `1.3.0` 的旧实现。从 `1.4.0` 起，插件不依赖服务端的 `reasoning_deadline` 或时钟事件。模型请求仍需通过网关，第三方适配器可能拒绝 `disabled`。插件不探测、不重试、不切换到其他协议。
+[OpenAI 的托管持续推理协议](https://developers.openai.com/api/docs/guides/persistent-reasoning)要求省略固定 effort，设置 `reasoning.experimental.persistent.deadline` 并提供托管 `clock`。本插件 `1.3.0` 采用过这一协议。从 `1.4.0` 起，插件不依赖服务端的 `reasoning_deadline` 或时钟事件。模型请求仍需通过网关，第三方适配器可能拒绝 `disabled`。插件不探测、不重试、不切换到其他协议。
 
 ## Codex 什么时候会继续，什么时候会停
 
@@ -44,14 +48,17 @@ DSH 通常不提供 Codex 的模型目录信息。本插件在缺少有效预算
 
 这些结论限于上述开源客户端版本。可以从中确认本地控制流程，无法据此推断 OpenAI 托管服务的内部调度，也无法保证某个模型会正确判断任务完成。
 
-## DSH 的档位和等待行为
+## DSH 的档位选择
 
-DSH 的 [pi-ai 适配器](https://unpkg.com/@deepseek-ai/dsh-llm-pi-ai@0.4.0-rc.2/src/adapter.ts)在发请求前校验档位。无条件传 `max` 可能在本地触发 `UNSUPPORTED_REASONING_EFFORT`。[目录](https://unpkg.com/@deepseek-ai/dsh-llm-pi-ai@0.4.0-rc.2/src/models.ts)按强度排列可选档位。自 `1.5.0` 起，Chat Completions 和非 GPT Responses 取当前快照中最后一个手动推理档，只替换这次调用的 `reasoningEffort`，让 pi-ai 继续处理供应商映射。Chat 的工作指令随首条系统消息发送，时间预算续期时才更新窗口时间，避免每次工具返回都改动开头的时间戳。
+DSH 的 [pi-ai 适配器](https://unpkg.com/@deepseek-ai/dsh-llm-pi-ai@0.4.0-rc.2/src/adapter.ts)在发请求前校验档位。无条件传 `max` 可能在本地触发 `UNSUPPORTED_REASONING_EFFORT`。[目录](https://unpkg.com/@deepseek-ai/dsh-llm-pi-ai@0.4.0-rc.2/src/models.ts)按强度排列可选档位。自 `1.5.1` 起，所有 Chat Completions 和除 GPT-6.3 Astra 之外的 Responses 路由取当前快照中最后一个手动推理档，只替换这次调用的 `reasoningEffort`，让 pi-ai 继续处理供应商映射。Chat 的工作指令随首条系统消息发送，时间预算续期时才更新窗口时间，避免每次工具返回都改动开头的时间戳。
 
 以下结果来自 DSH `0.4.0-rc.2` 和 pi-ai `1.12.0` 内置模型的离线请求截取。每一项都与同一模型手选最高档的请求做了比较。没有访问付费服务。
 
 | 模型样本 | 最高档 | 请求中的推理控制 |
 | --- | --- | --- |
+| GPT-6.3 Astra | Max | `reasoning.effort = "disabled"`（Codex 兼容映射） |
+| GPT-6.2 Astra、GPT-6.2 Sol | Max | `reasoning.effort = "max"` |
+| GPT-5.5 | XHigh | `reasoning.effort = "xhigh"` |
 | Kimi K2.6 | High | `thinking.type = "enabled"` |
 | Qwen3.7 Plus（qwen-token-plan） | High | `enable_thinking = true` |
 | DeepSeek V4 Pro | Max | `thinking.type = "enabled"` 和 `reasoning_effort = "max"` |

@@ -303,6 +303,7 @@ ${css}
       <label for="model">模型</label>
       <select id="model">
         <option value="auto/gpt-6.3-astra">auto/gpt-6.3-astra · Responses</option>
+        <option value="auto/gpt-6.2-astra">auto/gpt-6.2-astra · Responses</option>
         <option value="codex/GPT-5.5">codex/GPT-5.5 · Chat Completions</option>
         <option value="deepseek-v4-flash">deepseek-v4-flash · Chat Completions</option>
         <option value="auto/auto/model-r">auto/auto/model-r · Responses</option>
@@ -354,7 +355,9 @@ var persistent = false;
 var reset = document.getElementById("mock-reset");
 function keyOfSelection() { return surface + "/" + picker.value; }
 function showName(model) {
-  return model === "auto/gpt-6.3-astra" ? "GPT-6.3 Astra" : model.split("/").pop();
+  if (model === "auto/gpt-6.3-astra") return "GPT-6.3 Astra";
+  if (model === "auto/gpt-6.2-astra") return "GPT-6.2 Astra";
+  return model.split("/").pop();
 }
 function canPersist() {
   return picker.value !== "other/model";
@@ -564,7 +567,7 @@ function render(pct, time) {
   var request = "effort = " + shown.id;
   if (persistent) {
     request = picker.value === "auto/gpt-6.3-astra" ? "effort = disabled" : "DSH 最高档 · " + levels.at(-1).name;
-    request += " · 本地时钟与等待";
+    request += " · 持续推进并验证结果";
   }
   var description = document.getElementById("request");
   if (description.textContent !== request) description.textContent = request;

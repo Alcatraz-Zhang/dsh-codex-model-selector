@@ -4,7 +4,7 @@ import { apply } from "../lib/index.js";
 import { installBridge } from "../lib/bridge.js";
 import { persistentPayload, persistentTurn, reasoningDomain } from "../lib/reasoning.js";
 
-const route = { sessionId: "one", provider: "gateway", model: "auto/gpt-5" };
+const route = { sessionId: "one", provider: "gateway", model: "auto/auto/gpt-6.3-astra" };
 const options = { reasoningEffort: "high", headers: { "X-Route": "kept" } };
 
 class Adapter {
@@ -449,6 +449,32 @@ test("an old preview override is ignored without affecting Persistent or native 
   }
 });
 
+test("only the exact GPT-6.3 Astra route suffix selects the Codex Responses mapping", async () => {
+  const f = await fixture();
+  for (const [model, astra] of [
+    ["gpt-6.3-astra", true], ["auto/auto/gpt-6.3-astra", true], ["codex/GPT-6.3-ASTRA", true],
+    ["auto/gpt-5.5", false], ["codex/gpt-6.2-astra", false], ["gpt-6.3-sol", false],
+    ["gpt-6.3-astra/vendor", false], ["vendor/mygpt-6.3-astra", false],
+    ["auto/gpt-6.3-astra-mini", false], ["gpt-6.3-astra-healthcare", false], ["gpt-6x3-astra", false],
+  ]) {
+    const selection = { ...route, model };
+    for (const api of ["openai-responses", "azure-openai-responses"]) {
+      const { stream, write } = reasoningFixture(f, { selection, api, ids: ["low", "high"] });
+      await f.set(selection, "fast");
+      await write(true);
+      const step = stream({ reasoningEffort: "low" });
+      const body = await step.onPayload({ input: [], store: false, reasoning: { effort: "high" } });
+      assert.equal(body.reasoning.effort, astra ? "disabled" : "high", model);
+      assert.equal(step.request.reasoningEffort, astra ? "low" : "high", model);
+      assert.equal(body.service_tier, "fast", model);
+      assert.ok(body.input.some(isMode), model);
+      await write(false);
+      assert.equal(stream({ reasoningEffort: "low" }).request.reasoningEffort, "low", model);
+    }
+  }
+  f.dispose();
+});
+
 test("Persistent composes with existing hooks and maps effort without a hosted clock", async () => {
   const records = new Map();
   const f = await fixture(records);
@@ -597,6 +623,10 @@ test("the mode is a request-local developer instruction and never enters the sou
   const message = textOf(out.input.find(isMode));
   assert.match(message, /verify/);
   assert.match(message, /approval/);
+  assert.match(message, /open-ended/i);
+  assert.match(message, /assumptions/);
+  assert.match(message, /alternative/);
+  assert.match(message, /success criterion/);
   assert.match(textOf(out.input.find(isDeadline)), /The task deadline is .* UTC/);
   assert.doesNotMatch(message, /codex_sleep|run_code|wait_agent/);
   assert.deepEqual(await req.onPayload(structuredClone(out)), out);
@@ -1255,7 +1285,7 @@ test("a 30-minute experiment wait produces no polling or new turns on completion
     messages: [{ role: "user", content: "Watch the experiment" }],
     tools: [{ type: "function", function: { name: sleep.name } }],
   });
-  assert.match(body.messages[0].content, /wait between checks within this turn/);
+  assert.match(body.messages[0].content, /only when.*external/i);
   assert.match(body.messages[0].content, /Before finishing, check the result/);
   let done = false;
   const result = sleep.execute({ duration_ms: 1_800_000 }, { agent, signal }).then(value => {

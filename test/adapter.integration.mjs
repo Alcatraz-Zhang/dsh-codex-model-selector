@@ -67,10 +67,12 @@ function chatStream(call) {
   return new Response(events + "data: [DONE]\n\n", { headers: { "Content-Type": "text/event-stream" } });
 }
 
-for (const [protocol, id] of [
-  ["openai-responses", "auto/gPt-test"],
+for (const [protocol, id, codex = false] of [
+  ["openai-responses", "auto/auto/gPt-6.3-astra", true],
+  ["openai-responses", "codex/GPT-5.5"],
+  ["openai-responses", "gpt-6.2-astra"],
   ["openai-responses", "auto/auto/vendor-r"],
-  ["openai-completions", "codex/gPt-test"],
+  ["openai-completions", "codex/gPt-6.3-astra"],
   ["openai-completions", "auto/auto/vendor-c"],
 ]) {
   test("installed DSH adapter · " + protocol + " · " + id, { skip: !root && "Supply the DSH installation directory" }, async () => {
@@ -144,9 +146,14 @@ for (const [protocol, id] of [
     const normal = await capture(prepared);
     assert.equal(effort(normal), "high");
     assert.deepEqual(normal, gpt ? { ...initial, service_tier: "fast" } : initial);
-    if (responses && gpt) {
+    // Multi-step work needs the same policy even without clock or sleep tools.
+    choice = { persistent: true };
+    const work = await capture(prepared, request);
+    const context = JSON.stringify(responses ? work.input : work.messages);
+    assert.match(context, /<persistent_mode>.*verify the outcome/);
+    assert.doesNotMatch(context, /codex_sleep|codex_curr_time/);
+    if (codex) {
       speed = "ultrafast";
-      choice = { persistent: true };
       const { schemas, tools, agent } = await clockDeclarations(host);
       const task = { ...request, tools: [...request.tools, ...schemas] };
       const persistent = await capture(prepared, task);
@@ -235,6 +242,7 @@ for (const [protocol, id] of [
       const task = { ...request, system: "Keep the original host rules.", tools: [...request.tools, ...schemas] };
       const modelInfo = adapter.modelInfo(adapter.current(), provider, id);
       const top = modelInfo.reasoning.efforts.at(-1).id;
+      choice = { persistent: false };
       const highest = await capture(adapter, { ...task, reasoningEffort: top });
       choice = { persistent: true };
       const active = await capture(prepared, task);
