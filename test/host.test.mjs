@@ -1340,6 +1340,13 @@ test("DS Bot affinity, tools, resting and cancellation work for third-party Chat
   assert.equal(config.request.sessionId, shared);
   const [sleep, clock] = f.list(f.agent);
   assert.equal(clock.name, "codex_curr_time");
+  const tools = [sleep, clock].map(tool => ({ type: "function", function: { name: tool.name } }));
+  const bot = await config.onPayload({ tools, messages: [
+    { role: "system", content: "Bot persona" }, { role: "user", content: "Finish the task" },
+  ] });
+  assert.deepEqual(bot.tools.map(tool => tool.function.name), ["codex_sleep", "codex_curr_time"]);
+  assert.match(bot.messages[0].content, /^Bot persona.*<persistent_mode>.*keep going.*codex_curr_time.*codex_sleep/s);
+  assert.doesNotMatch(bot.messages[0].content, /DSH Goal|create_goal|update_goal|group_goal/);
   const controller = new AbortController();
   const response = await rest(f, thirdParty, controller.signal);
   const reader = response.body.getReader();

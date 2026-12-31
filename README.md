@@ -22,9 +22,11 @@
 
 例如，让 Agent 修复一次升级引入的回归，它应先复现问题，再定位原因、修复、补测试，最后检查相关功能是否仍然正常。让它比较几种技术方案，它应核实依据、查找反例，再根据实际约束调整建议。只有在依赖外部结果且手头没有其他可推进的工作时，才需要等待。
 
-模型沿用 DSH 的权限、工具范围和 Bot 人格。自查由当前模型完成，效果取决于模型。插件不会补发「继续」、调用第二个模型验收或自动创建 Goal。模型和网关按实际请求计费，较长的指令和持续执行可能增加用量。
+模型沿用 DSH 的权限、工具范围和 Bot 人格。自查由当前模型完成，效果取决于模型。插件不会补发「继续」或调用第二个模型验收。模型和网关按实际请求计费，较长的指令和持续执行可能增加用量。
 
-**与已有 Goal 一起使用**　当滑条显示 **Resting** 时，本轮会保持运行，原生 Goal 不会因空闲而提前续轮。DS Bot 把脚本转到后台时同样有效。等待到期后由 DSH 正常接续，插件不改写 Goal 的状态或轮数。中途手动暂停的 Goal 会保持暂停。
+**∞ 可以独立使用。** 在普通 DS Bot 会话中，无需 Goal 就能开启 Persistent。若需要跨轮推进，可以手动切到经典 Agent。经典模式提供原生 Goal 工具时，模型可按 DSH 的规则判断是否创建目标。点 ∞ 本身不会建立目标或切换会话。
+
+**经典 Agent 已有 Goal 时**，滑条显示 **Resting** 代表本轮仍在等待，原生 Goal 不会因会话空闲而提前续轮。等待到期后由 DSH 正常接续，插件不改写 Goal 的状态或轮数。中途手动暂停的 Goal 会保持暂停。
 
 这项保护只在实际调用 `codex_sleep` 期间生效。如果模型只回复「稍后再看」就结束本轮，仍处于激活状态的 Goal 可能立即续轮。关闭 ∞ 只结束本插件的等待。要暂停 Goal，可使用 `/goal pause`。
 
@@ -114,6 +116,7 @@ Ultrafast 再点一次回到 Standard，清除当前组合的速度设置。DSH 
 - 设置跟随详情面板中的 Bot，按其当前会话分段、供应商和完整模型 ID 保存。切换到新分段时默认使用 Standard，回到旧分段会恢复原设置。
 - 只在运行时挂载界面。无需替换或修改 DS Bot 的安装文件和配置，停用本插件并重启即可恢复原界面。旧版 Bot 未提供可用的写回接口时保留原生滑条。
 - 支持在 DSH 中运行、使用 pi-ai 适配器的 Bot。独立版 DS Bot 和本地 CLI 引擎不在支持范围内。
+- 普通 Bot 隐藏原生 Goal 工具，不影响 ∞ 的本轮执行和自查。DS Bot 0.4.15 和 0.5.0-alpha.2 的默认配置都能调用本地时钟和 Sleep。若在 0.4.15 手动选择了 `script`，这两个工具会被过滤，可切回 `off` 或 `hybrid`。详见[不同 Code Mode 下的工具可用性](docs/persistent-compatibility.md#ds-bot-中的-persistent)。
 
 ### Agent Teams 计划审查
 
@@ -137,7 +140,7 @@ Ultrafast 再点一次回到 Standard，清除当前组合的速度设置。DSH 
 
 ## 安装
 
-`1.5.2` 引入 Codex 的持续执行与自查指令，修复后台等待时 Goal 可能提前续轮的问题。沿用 `1.5.1` 的模型判断和推理参数。升级会保留已有的 ∞ 开关、原始推理档、速度偏好和外观设置。尚未发布到 npm 的版本请用本地安装包试用。
+`1.5.3` 移除了与经典 Agent 原生 Goal 规则冲突的提示，保留 `1.5.2` 的本轮自查和 Sleep 等待保护。升级会保留已有的 ∞ 开关、原始推理档、速度偏好和外观设置。尚未发布到 npm 的版本请用本地安装包试用。
 
 已通过 npm 安装的用户，在「已安装插件 → Codex 模型选择器 → 版本」点击「重新检查」，选择新版本并点击「更新」，按提示重启 DSH。从 Git 分支切换到 npm 时，先卸载分支版选择器，再用下方包名安装。
 
@@ -166,7 +169,7 @@ dsh plugin --profile web add dsh-codex-model-selector
 在桌面版中解压 ZIP，在「添加插件」中填入包含 `package.json` 的插件目录绝对路径。DSH Web 可以直接安装本地 npm 压缩包。将下面的路径换成实际下载位置。
 
 ```sh
-dsh plugin --profile web add /path/to/dsh-codex-model-selector-1.5.2.tgz
+dsh plugin --profile web add /path/to/dsh-codex-model-selector-1.5.3.tgz
 ```
 
 要试用独立分支上的代码，在「添加插件」中粘贴以下完整地址，保留 `#` 后的分支名。
@@ -188,7 +191,7 @@ github:Alcatraz-Zhang/dsh-codex-model-selector#feature/codex-model-selector
 | 命令 | 用途 |
 | --- | --- |
 | `npm test` | 运行客户端、宿主存储、请求、等待与取消测试，不访问供应商 |
-| `npm run test:dsh -- /path/to/host` | 使用已安装的 DSH 适配器、pi-ai、Cordis 和 Goal 调度器，离线检查两种协议、工具续接、错误传递、等待到期和手动暂停。需要 Node.js 22.14 或更新版本。可再传入解包后的 `ds-bot` 目录，测试后台脚本管理器。 |
+| `npm run test:dsh -- /path/to/host` | 使用已安装的 DSH 适配器、pi-ai、Cordis 和 Goal 调度器，离线检查两种协议、工具续接、错误传递、等待到期和手动暂停。需要 Node.js 22.14 或更新版本。可再传入解包后的 `ds-bot` 目录，检查 Code Mode 工具绑定和后台脚本管理器。 |
 | `npm run preview` | 生成可直接用浏览器打开的 `preview/panel.html`，模拟速度参数和模型切换 |
 | `pwsh -NoProfile -File test/install-upgrade.ps1` | 在临时 profile 验证安装、跨目录升级和卸载 |
 | `npm run pack` | 在 Windows PowerShell 中生成 `dist/` 下的安装包 |

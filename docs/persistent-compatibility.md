@@ -70,7 +70,24 @@ DSH 的 [pi-ai 适配器](https://unpkg.com/@deepseek-ai/dsh-llm-pi-ai@0.4.0-rc.
 
 最高档只代表当前路由向 DSH 声明的上限。网关可能把同一 ID 分配给不同模型。尤其是 `auto/auto/gpt-6.3-astra` 的 Responses 路由仍会走 `disabled` 分支，插件看不到下一跳，无法保证第三方模型的实际思考行为。
 
-## 已有 Goal 时如何等待
+## DS Bot 中的 Persistent
+
+普通 Bot 会话可独立使用 ∞。[DS Bot 0.4.15](https://unpkg.com/ds-bot@0.4.15/src/host/tools.js) 和 [0.5.0-alpha.2](https://unpkg.com/ds-bot@0.5.0-alpha.2/src/host/tools.js) 隐藏 `create_goal`、`get_goal`、`update_goal` 并阻止普通会话运行原生 Goal。选择器保留 Bot 人格和工具权限，不恢复这些工具，不接管群组目标，也不自动切换到经典 Agent。模型可以在本轮推进任务、检查成果和等待。提交最终回答后，∞ 本身不会再唤醒模型。
+
+下表适用于通过 DSH 的 pi-ai 适配器使用 ∞、允许这两个插件工具的普通 Bot。安装默认值取自各版 `cordis.patch.yml`，调用方式按各版的工具列表和脚本绑定核对。
+
+| DS Bot 版本 | 安装默认设置 | 如何调用 `codex_curr_time` 和 `codex_sleep` |
+| --- | --- | --- |
+| [0.4.15](https://unpkg.com/ds-bot@0.4.15/cordis.patch.yml) | 关闭 Code Mode | `off`、`hybrid` 可直接调用，`code-only` 通过 `run_code` 调用。旧版 [`script` 的过滤规则](https://unpkg.com/ds-bot@0.4.15/src/host/code-mode/sdk-gen.js)会同时略过这两个工具，需等待时建议使用 `off` 或 `hybrid`。 |
+| [0.5.0-alpha.2](https://unpkg.com/ds-bot@0.5.0-alpha.2/cordis.patch.yml) | `layered` | `off`、`hybrid` 可直接调用，`layered`、`script`、`code-only` 都能通过 [`run_code`](https://unpkg.com/ds-bot@0.5.0-alpha.2/src/host/code-mode.js) 调用。 |
+
+工具不可用时，持续执行与自查指令仍生效。只有实际执行 `codex_sleep` 才会显示 **Resting**。脚本超时、手动停止、插话或关闭 ∞ 都可能提前结束等待。Bot 的后台完成通知和定时任务仍由 Bot 管理，可能另外触发模型请求。
+
+## 经典 Agent 与 Goal
+
+开启 ∞ 不会自动创建目标。从 `1.5.3` 起，插件也不再用提示词禁止模型创建或管理 Goal。经典 Agent 提供[原生 Goal 工具](https://unpkg.com/@deepseek-ai/dsh-tool-goal@0.4.0-rc.2/src/index.ts)时，模型可以根据用户直接提出的长期任务决定是否调用 `create_goal`。需要明确跨轮执行时，可在经典 Agent 直接使用 `/goal <目标>`。
+
+### 已有 Goal 时如何等待
 
 DSH 的 [Goal Round Driver](https://unpkg.com/@deepseek-ai/dsh-goal-round-driver@0.4.0-rc.2/src/index.ts)在会话空闲、目标仍为 `active` 且 `armed`、没有竞争输入、子任务和轮数等条件允许时安排下一轮。直接调用 `codex_sleep` 会让会话保持运行。DS Bot 的 `run_code` 可能先返回脚本运行状态，脚本内的等待还在进行。此时[选择器](../lib/sleep.js)使用 [DSH 工具事件](https://unpkg.com/@deepseek-ai/dsh-tools@0.4.0-rc.2/src/events.ts)和 [Agent 生命周期](https://unpkg.com/@deepseek-ai/dsh-agent-loop@0.4.0-rc.2/src/agent.ts)处理以下情况。
 
@@ -130,6 +147,6 @@ DSH 的 [Goal Round Driver](https://unpkg.com/@deepseek-ai/dsh-goal-round-driver
 
 1. 同一份 DSH 配置中，只启用一个接管模型菜单或推理滑条的插件，以免重复挂载。尤其注意原版滑条与其他同源 Fork。
 2. 同一条路由只让一个插件改写持续推理和时钟。速度也尽量只交给一个插件写入，避免 fast、ultrafast、priority 相互覆盖。
-3. 如需跨轮执行，另行明确启动 Goal 并设置上限。DS Bot 的脚本完成通知、已有 Goal、其他插件的独立复核都可能增加请求次数。关闭本插件的 ∞ 不会取消它们。
+3. 需要跨轮执行时，可在经典 Agent 查看当前 Goal 并设置轮数上限。DS Bot 的脚本完成通知、已有 Goal、其他插件的独立复核都可能增加请求次数。关闭本插件的 ∞ 不会取消它们。
 
 以上是基于目录、公开源码和指定版本发布包的静态比较。冲突保护使用对应工具声明和真实 DSH 适配器验证。没有把所有第三方插件逐对混装，无法据此保证兼容性、市场收录或功能唯一性。

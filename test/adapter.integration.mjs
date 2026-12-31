@@ -58,6 +58,22 @@ async function clockDeclarations(host) {
   return { schemas, tools, agent };
 }
 
+if (process.argv[3]) test("DS Bot exposes both Persistent tools without Goal", async () => {
+  const host = createRequire(resolve(root, "package.json"));
+  const sdk = await load(resolve(process.argv[3], "src/host/code-mode/sdk-gen.js"));
+  const { schemas } = await clockDeclarations(host);
+  for (const mode of ["off", "hybrid"]) {
+    for (const tool of schemas) assert.ok(sdk.isDirectTool(tool, mode), mode + ": " + tool.name);
+  }
+  // 0.4.15's script allowlist excludes custom functions. Its code-only mode
+  // and the newer layered SDK expose them under their original names.
+  const modes = sdk.CONTROL_PLANE_TOOLS ? ["code-only", "layered", "script"] : ["code-only"];
+  for (const mode of modes) {
+    const paths = sdk.buildBindings(schemas, mode).map(binding => binding.dotPath).sort();
+    assert.deepEqual(paths, ["codex_curr_time", "codex_sleep"], mode);
+  }
+});
+
 function chatStream(call) {
   const events = [
     { delta: { role: "assistant", reasoning_content: "checking" }, finish_reason: null },
@@ -155,6 +171,18 @@ for (const [protocol, id, codex = false] of [
     assert.equal(context.match(/<persistent_mode>/g)?.length, 1);
     assert.doesNotMatch(context, /update_up_next|send_message_to_user_async/);
     assert.doesNotMatch(context, /codex_sleep|codex_curr_time/);
+    // Classic Agent owns Goal policy. Persistent must not veto the host or
+    // add a second set of rules for choosing a long-running objective.
+    const native = {
+      ...request, system: "create_goal may infer goal intent from a direct human request in any language.",
+      tools: ["create_goal", "get_goal", "update_goal"].map(name => ({ ...request.tools[0], name })),
+    };
+    const classic = await capture(prepared, native);
+    assert.match(JSON.stringify(classic), /create_goal may infer goal intent/);
+    assert.deepEqual(classic.tools.map(tool => responses ? tool.name : tool.function.name),
+      native.tools.map(tool => tool.name));
+    assert.doesNotMatch(JSON.stringify(classic), /schedule follow-up turns on your own|Do not automatically create/);
+    assert.equal(classic.tool_choice, initial.tool_choice);
     if (codex) {
       speed = "ultrafast";
       const { schemas, tools, agent } = await clockDeclarations(host);
